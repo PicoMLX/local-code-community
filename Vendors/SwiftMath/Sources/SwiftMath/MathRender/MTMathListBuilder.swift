@@ -609,8 +609,8 @@ public struct MTMathListBuilder {
           }
         } else if atom.type == .largeOperator {
           let op = atom as! MTLargeOperator
-          if let command = MTMathAtomFactory.latexSymbolName(for: atom) {
-            let originalOp = MTMathAtomFactory.atom(forLatexSymbol: command) as! MTLargeOperator
+          let command = MTMathAtomFactory.latexSymbolName(for: op)
+          if let command, let originalOp = MTMathAtomFactory.atom(forLatexSymbol: command) as? MTLargeOperator {
             str += "\\\(command) "
             if originalOp.limits != op.limits {
               if op.limits {
@@ -620,8 +620,16 @@ public struct MTMathListBuilder {
               }
             }
           } else {
-            // Not in upstream, which traps here: an \operatorname operator has no symbol name.
-            str += "\\operatorname\(op.limits ? "*" : ""){\(op.nucleus)}"
+            let name: String
+            if let command {
+              // A non-operator symbol can still spell the complete name (for example, \alpha).
+              name = "\\\(command)"
+            } else {
+              // Use ordinary LaTeX symbol spelling inside composite names, including escapes.
+              let characters = op.nucleus.map { MTMathAtom(type: .ordinary, value: String($0)) }
+              name = mathListToString(MTMathList(atoms: characters))
+            }
+            str += "\\operatorname\(op.limits ? "*" : ""){\(name)}"
           }
         } else if atom.type == .space {
           if let space = atom as? MTMathSpace {
