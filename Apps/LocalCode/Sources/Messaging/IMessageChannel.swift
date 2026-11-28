@@ -98,10 +98,8 @@
       guard let database else { return }
       do {
         try refreshSelfChats(force: false)
-        let messages = try database.messages(
-          afterID: lastMessageID, chatIDs: selfChats.map(\.id), limit: 100)
-        // Messages in other chats move the mark too, so they're never read again.
-        lastMessageID = max(messages.last?.id ?? 0, try database.latestMessageID())
+        let messages = try database.pollMessages(
+          after: &lastMessageID, chatIDs: selfChats.map(\.id), limit: 100)
         let now = Date()
         sentAnswers.removeAll { now.timeIntervalSince($0.date) > Self.echoLifetime }
         receivedNotes.removeAll { now.timeIntervalSince($0.date) > Self.echoLifetime }
