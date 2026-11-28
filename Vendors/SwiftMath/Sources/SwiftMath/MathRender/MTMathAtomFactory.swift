@@ -834,10 +834,10 @@ public class MTMathAtomFactory {
       return table
     } else if let env = env {
       if let delims = matrixEnvs[env] {
-        table.environment = "matrix"
-
-        // smallmatrix uses script style and tighter spacing for inline use
-        let isSmallMatrix = (env == "smallmatrix")
+        // Delimited matrices use an inner atom for their delimiters. Small matrices keep
+        // their environment because it supplies a distinct cell style and spacing.
+        let isSmallMatrix = env == "smallmatrix"
+        table.environment = isSmallMatrix ? "smallmatrix" : "matrix"
 
         table.interRowAdditionalSpacing = 0
         table.interColumnSpacing = isSmallMatrix ? 6 : 18

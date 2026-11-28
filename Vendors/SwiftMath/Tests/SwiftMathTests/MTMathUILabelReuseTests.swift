@@ -3,6 +3,36 @@ import XCTest
 @testable import SwiftMath
 
 final class MTMathUILabelReuseTests: XCTestCase {
+  func testSmallMatrixSurvivesRepeatedLabelRoundTrips() throws {
+    let input = "\\begin{smallmatrix}a&\\displaystyle b\\\\\\scriptstyle c&d\\end{smallmatrix}"
+    var list = try XCTUnwrap(MTMathListBuilder.build(fromString: input))
+    let label = MTMathUILabel()
+    let font = try XCTUnwrap(MTFontManager.fontManager.defaultFont)
+    let original = try XCTUnwrap(MTTypesetter.createLineForMathList(list, font: font, style: .text))
+    var previousLatex: String?
+
+    for _ in 0..<2 {
+      label.mathList = list
+      let encoded = label.latex
+      XCTAssertTrue(encoded.hasPrefix("\\begin{smallmatrix}"), encoded)
+      if let previousLatex { XCTAssertEqual(encoded, previousLatex) }
+      previousLatex = encoded
+      label.latex = encoded
+      list = try XCTUnwrap(label.mathList)
+      let table = try XCTUnwrap(list.atoms.first as? MTMathTable)
+      XCTAssertEqual(table.environment, "smallmatrix")
+      XCTAssertEqual(table.interColumnSpacing, 6)
+      let styles = table.cells.map { row in
+        row.map { cell in cell.atoms.compactMap { ($0 as? MTMathStyle)?.style } }
+      }
+      XCTAssertEqual(styles, [[[.script], [.script, .display]], [[.script, .script], [.script]]])
+      let layout = try XCTUnwrap(MTTypesetter.createLineForMathList(list, font: font, style: .text))
+      XCTAssertEqual(layout.width, original.width, accuracy: 0.001)
+      XCTAssertEqual(layout.ascent, original.ascent, accuracy: 0.001)
+      XCTAssertEqual(layout.descent, original.descent, accuracy: 0.001)
+    }
+  }
+
   #if os(macOS)
     func testUnconstrainedReuseDoesNotInheritPreviousFormulaWidth() throws {
       let label = MTMathUILabel()

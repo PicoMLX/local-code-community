@@ -573,11 +573,12 @@ public struct MTMathListBuilder {
               let row = table.cells[i]
               for j in 0..<row.count {
                 let cell = MTMathList(atoms: row[j].atoms)
-                if table.environment == "matrix" {
-                  if cell.atoms.count >= 1 && cell.atoms[0].type == .style {
-                    // remove first atom
-                    cell.atoms.removeFirst()
-                  }
+                if let first = cell.atoms.first as? MTMathStyle,
+                  (table.environment == "matrix" && first.style == .text)
+                    || (table.environment == "smallmatrix" && first.style == .script)
+                {
+                  // The environment recreates its own leading style when parsed.
+                  cell.atoms.removeFirst()
                 }
                 if table.environment == "eqalign" || table.environment == "aligned"
                   || table.environment == "split"
