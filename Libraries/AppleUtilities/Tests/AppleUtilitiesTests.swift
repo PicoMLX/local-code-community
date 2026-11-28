@@ -405,8 +405,13 @@ final class AppleUtilitiesTests: XCTestCase {
     XCTAssertEqual(try database.latestMessageID(), 5)
 
     var cursor: Int64 = 5
-    func poll() throws -> [MessagesDatabase.Message] {
-      try database.pollMessages(after: &cursor, chatIDs: [1, 4], limit: 100)
+    var knownChats = [Int64]()
+    func poll(afterDiscovery: () -> Void = {}) throws -> [MessagesDatabase.Message] {
+      try database.pollMessages(after: &cursor, limit: 100) { hasNewRows in
+        if hasNewRows { knownChats = try database.selfChats().map(\.id) }
+        afterDiscovery()
+        return knownChats
+      }
     }
     sql(
       """
@@ -428,6 +433,32 @@ final class AppleUtilitiesTests: XCTestCase {
     sql("INSERT INTO chat_message_join VALUES (2, 112);")
     XCTAssertEqual(try poll(), [])
     XCTAssertEqual(cursor, 112)
+    XCTAssertEqual(try poll(), [])
+
+    // New activity prompts discovery even when the previous poll knew no self-chats.
+    sql("UPDATE chat SET style = 43;")
+    knownChats = try database.selfChats().map(\.id)
+    XCTAssertEqual(knownChats, [])
+    sql(
+      """
+      INSERT INTO chat (guid, chat_identifier, style, account_login)
+        VALUES ('any;-;first@example.com', 'first@example.com', 45, 'E:first@example.com');
+      INSERT INTO message (text) VALUES ('first note');
+      INSERT INTO chat_message_join VALUES (5, 113);
+      """)
+    let beforeNewChat = try poll {
+      // A new self-chat appears just after discovery, followed by a note in a known chat.
+      sql(
+        """
+        INSERT INTO chat (guid, chat_identifier, style, account_login)
+          VALUES ('any;-;other@example.com', 'other@example.com', 45, 'E:other@example.com');
+        INSERT INTO message (text) VALUES ('new chat'), ('known chat');
+        INSERT INTO chat_message_join VALUES (6, 114), (5, 115);
+        """)
+    }
+    XCTAssertEqual(beforeNewChat.map(\.id), [113])
+    XCTAssertEqual(cursor, 113)
+    XCTAssertEqual(try poll().map(\.id), [114, 115])
     XCTAssertEqual(try poll(), [])
   }
 
