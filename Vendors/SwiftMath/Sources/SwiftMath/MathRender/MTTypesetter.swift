@@ -356,6 +356,7 @@ func getBboxDetails(_ bbox: CGRect, ascent: inout CGFloat, descent: inout CGFloa
 class MTTypesetter {
   var font: MTFont!
   var displayAtoms = [MTDisplay]()
+  private var wrappedRowStarts: [Int] = []
   var currentPosition = CGPoint.zero
   var currentLine: NSMutableAttributedString!
   var currentAtoms = [MTMathAtom]()  // List of atoms that make the line
@@ -370,13 +371,24 @@ class MTTypesetter {
   }
   var cramped = false
   var spaced = false
+  var maxWidth: CGFloat = 0  // Maximum width for line breaking, 0 means no constraint
 
   static func createLineForMathList(_ mathList: MTMathList?, font: MTFont?, style: MTLineStyle)
     -> MTMathListDisplay?
   {
     let finalizedList = mathList?.finalized
+    // default is not cramped, no width constraint
+    return self.createLineForMathList(
+      finalizedList, font: font, style: style, cramped: false, maxWidth: 0)
+  }
+
+  static func createLineForMathList(
+    _ mathList: MTMathList?, font: MTFont?, style: MTLineStyle, maxWidth: CGFloat
+  ) -> MTMathListDisplay? {
+    let finalizedList = mathList?.finalized
     // default is not cramped
-    return self.createLineForMathList(finalizedList, font: font, style: style, cramped: false)
+    return self.createLineForMathList(
+      finalizedList, font: font, style: style, cramped: false, maxWidth: maxWidth)
   }
 
   // Internal
@@ -384,16 +396,34 @@ class MTTypesetter {
     _ mathList: MTMathList?, font: MTFont?, style: MTLineStyle, cramped: Bool
   ) -> MTMathListDisplay? {
     return self.createLineForMathList(
-      mathList, font: font, style: style, cramped: cramped, spaced: false)
+      mathList, font: font, style: style, cramped: cramped, spaced: false, maxWidth: 0)
+  }
+
+  // Internal
+  static func createLineForMathList(
+    _ mathList: MTMathList?, font: MTFont?, style: MTLineStyle, cramped: Bool, maxWidth: CGFloat
+  ) -> MTMathListDisplay? {
+    return self.createLineForMathList(
+      mathList, font: font, style: style, cramped: cramped, spaced: false, maxWidth: maxWidth)
   }
 
   // Internal
   static func createLineForMathList(
     _ mathList: MTMathList?, font: MTFont?, style: MTLineStyle, cramped: Bool, spaced: Bool
   ) -> MTMathListDisplay? {
+    return self.createLineForMathList(
+      mathList, font: font, style: style, cramped: cramped, spaced: spaced, maxWidth: 0)
+  }
+
+  // Internal
+  static func createLineForMathList(
+    _ mathList: MTMathList?, font: MTFont?, style: MTLineStyle, cramped: Bool, spaced: Bool,
+    maxWidth: CGFloat
+  ) -> MTMathListDisplay? {
     assert(font != nil)
     let preprocessedAtoms = self.preprocessMathList(mathList)
-    let typesetter = MTTypesetter(withFont: font, style: style, cramped: cramped, spaced: spaced)
+    let typesetter = MTTypesetter(
+      withFont: font, style: style, cramped: cramped, spaced: spaced, maxWidth: maxWidth)
     typesetter.createDisplayAtoms(preprocessedAtoms)
     let lastAtom = mathList!.atoms.last
     let last = lastAtom?.indexRange ?? NSMakeRange(0, 0)
@@ -404,12 +434,15 @@ class MTTypesetter {
 
   static var placeholderColor: MTColor { MTColor.blue }
 
-  init(withFont font: MTFont?, style: MTLineStyle, cramped: Bool, spaced: Bool) {
+  init(
+    withFont font: MTFont?, style: MTLineStyle, cramped: Bool, spaced: Bool, maxWidth: CGFloat = 0
+  ) {
     self.font = font
     self.displayAtoms = [MTDisplay]()
     self.currentPosition = CGPoint.zero
     self.cramped = cramped
     self.spaced = spaced
+    self.maxWidth = maxWidth
     self.currentLine = NSMutableAttributedString()
     self.currentAtoms = [MTMathAtom]()
     self.style = style
@@ -688,23 +721,73 @@ class MTTypesetter {
           self.makeScripts(atom, display: display, index: UInt(atom.indexRange.location), delta: 0)
         }
 
-      case .accent:
+      case .boxed:
         // stash the existing layout
         if currentLine.length > 0 {
           self.addDisplayLine()
         }
-        // Accent is considered as Ord in rule 16.
+        // \boxed is an Ord, as the \fbox it stands for.
         self.addInterElementSpace(prevNode, currentType: .ordinary)
         atom.type = .ordinary
 
-        let accent = atom as! MTAccent?
-        let display = self.makeAccent(accent)
+        let display = self.makeBoxed(atom as? MTBoxed)
         displayAtoms.append(display!)
         currentPosition.x += display!.width
-
         // add super scripts || subscripts
         if atom.subScript != nil || atom.superScript != nil {
           self.makeScripts(atom, display: display, index: UInt(atom.indexRange.location), delta: 0)
+        }
+
+      case .accent:
+        let accent = atom as! MTAccent
+        if maxWidth > 0, accent.fontStyle == .roman,
+          accent.subScript == nil, accent.superScript == nil,
+          let innerList = accent.innerList, innerList.atoms.count == 1,
+          let base = innerList.atoms.first, [.roman, .defaultStyle].contains(base.fontStyle),
+          [.ordinary, .variable, .number].contains(base.type), base.nucleus.count == 1,
+          base.subScript == nil, base.superScript == nil
+        {
+          // Unicode text accents have an unstyled base that inherits the outer Roman style.
+          let text = (base.nucleus + accent.nucleus).precomposedStringWithCanonicalMapping
+          if let prevNode {
+            let spacing = self.getInterElementSpace(prevNode.type, right: .ordinary)
+            if currentLine.length > 0 {
+              if spacing > 0 {
+                currentLine.addAttribute(
+                  kCTKernAttributeName as NSAttributedString.Key, value: NSNumber(value: spacing),
+                  range: currentLine.mutableString.rangeOfComposedCharacterSequence(
+                    at: currentLine.length - 1))
+              }
+            } else {
+              currentPosition.x += spacing
+            }
+          }
+          currentLine.append(NSAttributedString(string: text))
+          self.checkAndBreakLine()
+          if currentLineIndexRange.location == NSNotFound {
+            currentLineIndexRange = atom.indexRange
+          } else {
+            currentLineIndexRange.length += atom.indexRange.length
+          }
+          currentAtoms.append(atom)
+          atom.type = .ordinary
+        } else {
+          // Mathematical accentees retain their structure and script placement.
+          self.checkAndBreakLine()
+          if currentLine.length > 0 {
+            self.addDisplayLine()
+          }
+          // Accent is considered as Ord in rule 16.
+          self.addInterElementSpace(prevNode, currentType: .ordinary)
+          atom.type = .ordinary
+
+          let display = self.makeAccent(accent)
+          displayAtoms.append(display!)
+          currentPosition.x += display!.width
+          if atom.subScript != nil || atom.superScript != nil {
+            self.makeScripts(
+              atom, display: display, index: UInt(atom.indexRange.location), delta: 0)
+          }
         }
 
       case .table:
@@ -750,7 +833,12 @@ class MTTypesetter {
         } else {
           current = NSAttributedString(string: atom.nucleus)
         }
+
         currentLine.append(current!)
+
+        if atom.subScript == nil && atom.superScript == nil {
+          checkAndBreakLine()
+        }
         // add the atom to the current range
         if currentLineIndexRange.location == NSNotFound {
           currentLineIndexRange = atom.indexRange
@@ -790,11 +878,147 @@ class MTTypesetter {
     if currentLine.length > 0 {
       self.addDisplayLine()
     }
+    separateWrappedRows()
     if spaced && lastType != nil {
       // If spaced then add an interelement space between the last type and close
       let display = displayAtoms.last
       let interElementSpace = self.getInterElementSpace(lastType, right: .close)
       display?.width += interElementSpace
+    }
+  }
+
+  // MARK: - Unicode-aware Line Breaking
+
+  /// Find the best break point using Core Text, with conservative number protection
+  func findBestBreakPoint(in attributedText: NSAttributedString, maxWidth: CGFloat) -> String.Index? {
+    guard maxWidth > 0 else { return nil }
+    let text = attributedText.string
+    let typesetter = CTTypesetterCreateWithAttributedString(attributedText)
+    let suggestedBreak = CTTypesetterSuggestLineBreak(typesetter, 0, Double(maxWidth))
+    guard suggestedBreak > 0,
+      var index = String.Index(utf16Offset: suggestedBreak, in: text).samePosition(in: text)
+    else { return nil }
+
+    // Core Text can suggest a trailing space or a first glyph wider than the available space.
+    // Check the rendered prefix, including its kerning, before placing it beside existing math.
+    while index > text.startIndex {
+      if index < text.endIndex && isBreakingSafeForNumbers(text: text, breakIndex: index) {
+        let length = index.utf16Offset(in: text)
+        let prefix = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: length))
+        if CTLineGetTypographicBounds(prefix, nil, nil, nil) <= maxWidth {
+          return index
+        }
+      }
+      index = text.index(before: index)
+    }
+    return nil
+  }
+
+  /// Check if breaking at this index would split a number
+  func isBreakingSafeForNumbers(text: String, breakIndex: String.Index) -> Bool {
+    guard breakIndex > text.startIndex && breakIndex < text.endIndex else {
+      return true
+    }
+
+    // Check a small window around the break point
+    let beforeIndex = text.index(before: breakIndex)
+    let charBefore = text[beforeIndex]
+    let charAfter = text[breakIndex]
+
+    // Number separators in various locales
+    let numberSeparators: Set<Character> = [
+      ".", ",",  // Decimal/thousands (EN/FR)
+      "'",  // Thousands (CH)
+      "\u{00A0}",  // Non-breaking space (FR thousands)
+      "\u{2009}",  // Thin space (sometimes used)
+      "\u{202F}",  // Narrow no-break space (FR)
+    ]
+
+    // Pattern 1: digit + separator + digit (e.g., "3.14" or "3,14")
+    if charBefore.isNumber && numberSeparators.contains(charAfter) {
+      // Check if there's a digit after the separator
+      let nextIndex = text.index(after: breakIndex)
+      if nextIndex < text.endIndex && text[nextIndex].isNumber {
+        return false  // Don't break: this looks like "3.|14"
+      }
+    }
+
+    // Pattern 2: separator + digit, check if previous is digit
+    if numberSeparators.contains(charBefore) && charAfter.isNumber {
+      // Check if there's a digit before the separator
+      if beforeIndex > text.startIndex {
+        let prevIndex = text.index(before: beforeIndex)
+        if text[prevIndex].isNumber {
+          return false  // Don't break: this looks like "3,|14"
+        }
+      }
+    }
+
+    // Pattern 3: digit + digit (shouldn't happen with CTTypesetter, but be safe)
+    if charBefore.isNumber && charAfter.isNumber {
+      return false  // Don't break within consecutive digits
+    }
+
+    // Pattern 4: digit + space + digit (French: "1 000 000")
+    if charBefore.isNumber && charAfter.isWhitespace {
+      let nextIndex = text.index(after: breakIndex)
+      if nextIndex < text.endIndex && text[nextIndex].isNumber {
+        return false  // Don't break: this looks like "1 |000"
+      }
+    }
+
+    return true  // Safe to break
+  }
+
+  /// Wrap pending text in the space left by displays already placed on this baseline.
+  func checkAndBreakLine() {
+    guard maxWidth > 0 else { return }
+    while currentLine.length > 0 {
+      currentLine.addAttribute(
+        kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
+        range: NSRange(location: 0, length: currentLine.length))
+      let line = CTLineCreateWithAttributedString(currentLine)
+      let availableWidth = maxWidth - currentPosition.x
+      guard CTLineGetTypographicBounds(line, nil, nil, nil) > availableWidth else { return }
+
+      if let index = findBestBreakPoint(in: currentLine, maxWidth: availableWidth) {
+        let length = index.utf16Offset(in: currentLine.string)
+        let tail = currentLine.attributedSubstring(
+          from: NSRange(location: length, length: currentLine.length - length))
+        currentLine.deleteCharacters(in: NSRange(location: length, length: tail.length))
+        addDisplayLine()
+        currentLine.append(tail)
+      } else if currentPosition.x <= 0 {
+        // A single glyph or protected number can exceed even a fresh line.
+        return
+      }
+
+      wrappedRowStarts.append(displayAtoms.count)
+      currentPosition.y -= styleFont.fontSize * 1.5
+      currentPosition.x = 0
+    }
+  }
+
+  /// Keep the normal baseline spacing, increasing it where tall math would overlap the next row.
+  private func separateWrappedRows() {
+    guard !wrappedRowStarts.isEmpty else { return }
+    var start = 0
+    var previousBottom: CGFloat?
+    var offset: CGFloat = 0
+    for end in wrappedRowStarts + [displayAtoms.count] {
+      let row = displayAtoms[start..<end]
+      start = end
+      guard let top = row.map({ $0.position.y + $0.ascent }).max(),
+        let bottom = row.map({ $0.position.y - $0.descent }).min()
+      else { continue }
+
+      if let previousBottom {
+        offset = min(offset, previousBottom - top)
+      }
+      if offset < 0 {
+        for display in row { display.position.y += offset }
+      }
+      previousBottom = bottom + offset
     }
   }
 
@@ -1033,12 +1257,31 @@ class MTTypesetter {
   }
 
   func makeFraction(_ frac: MTFraction?) -> MTDisplay? {
+    let surroundingStyle = style
+    if let forcedStyle = frac?.forcedStyle { style = forcedStyle }
+    defer {
+      if style != surroundingStyle { style = surroundingStyle }
+    }
+
     // lay out the parts of the fraction
-    let fractionStyle = self.fractionStyle
+    let numeratorStyle: MTLineStyle
+    let denominatorStyle: MTLineStyle
+
+    if frac!.isContinuedFraction {
+      // Continued fractions always use display style
+      numeratorStyle = .display
+      denominatorStyle = .display
+    } else {
+      // Regular fractions use adaptive style
+      let fractionStyle = self.fractionStyle
+      numeratorStyle = fractionStyle()
+      denominatorStyle = fractionStyle()
+    }
+
     let numeratorDisplay = MTTypesetter.createLineForMathList(
-      frac!.numerator, font: font, style: fractionStyle(), cramped: false)
+      frac!.numerator, font: font, style: numeratorStyle, cramped: false)
     let denominatorDisplay = MTTypesetter.createLineForMathList(
-      frac!.denominator, font: font, style: fractionStyle(), cramped: true)
+      frac!.denominator, font: font, style: denominatorStyle, cramped: true)
 
     // determine the location of the numerator
     var numeratorShiftUp = self.numeratorShiftUp(frac!.hasRule)
@@ -1084,7 +1327,7 @@ class MTTypesetter {
 
     let display = MTFractionDisplay(
       withNumerator: numeratorDisplay, denominator: denominatorDisplay, position: currentPosition,
-      range: frac!.indexRange)
+      range: frac!.indexRange, numeratorAlignment: frac!.isContinuedFraction ? frac!.alignment : "c")
 
     display.numeratorUp = numeratorShiftUp
     display.denominatorDown = denominatorShiftDown
@@ -1347,6 +1590,13 @@ class MTTypesetter {
     var glyph = [CGGlyph](repeating: CGGlyph.zero, count: chars.count)
     let found = CTFontGetGlyphsForCharacters(styleFont.ctFont, &chars, &glyph, chars.count)
     if !found {
+      // Try fallback font if available
+      if let fallbackFont = styleFont.fallbackFont {
+        let fallbackFound = CTFontGetGlyphsForCharacters(fallbackFont, &chars, &glyph, chars.count)
+        if fallbackFound {
+          return glyph[0]
+        }
+      }
       // the font did not contain a glyph for our character, so we just return 0 (notdef)
       return 0
     }

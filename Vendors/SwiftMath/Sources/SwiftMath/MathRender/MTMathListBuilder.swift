@@ -13,12 +13,15 @@ import Foundation
 struct MTEnvProperties {
   var envName: String?
   var ended: Bool
+  var closesAtBrace = false
   var numRows: Int
+  var alignment: MTColumnAlignment?  // Optional alignment for starred matrix environments
 
-  init(name: String?) {
+  init(name: String?, alignment: MTColumnAlignment? = nil) {
     self.envName = name
     self.numRows = 0
     self.ended = false
+    self.alignment = alignment
   }
 }
 
@@ -62,12 +65,21 @@ let MTParseError = "ParseError"
 /// `MTMathListBuilder` is a class for parsing LaTeX into an `MTMathList` that
 /// can be rendered and processed mathematically.
 public struct MTMathListBuilder {
+  /// The math mode determines rendering style (inline vs display)
+  enum MathMode {
+    /// Display style - larger operators, limits above/below (e.g., $$...$$, \[...\])
+    case display
+    /// Inline/text style - compact operators, limits to the side (e.g., $...$, \(...\))
+    case inline
+  }
+
   var string: String
   var currentCharIndex: String.Index
   var currentInnerAtom: MTInner?
   var currentEnv: MTEnvProperties?
   var currentFontStyle: MTFontStyle
   var spacesAllowed: Bool
+  var mathMode: MathMode = .display
 
   /** Contains any error that occurred during parsing. */
   var error: NSError?
@@ -90,6 +102,42 @@ public struct MTMathListBuilder {
     assert(currentCharIndex > string.startIndex, "Unlooking when at the first character.")
     if currentCharIndex > string.startIndex {
       currentCharIndex = string.index(before: currentCharIndex)
+    }
+  }
+
+  // Peek at next command without consuming it (for \not lookahead)
+  mutating func peekNextCommand() -> String {
+    let savedIndex = currentCharIndex
+    skipSpaces()
+
+    guard hasCharacters else {
+      currentCharIndex = savedIndex
+      return ""
+    }
+
+    let char = getNextCharacter()
+    let command: String
+
+    if char == "\\" {
+      command = readCommand()
+    } else {
+      command = ""
+    }
+
+    // Restore position
+    currentCharIndex = savedIndex
+    return command
+  }
+
+  // Consume the next command (after peeking)
+  mutating func consumeNextCommand() {
+    skipSpaces()
+
+    guard hasCharacters else { return }
+
+    let char = getNextCharacter()
+    if char == "\\" {
+      _ = readCommand()
     }
   }
 
@@ -126,6 +174,24 @@ public struct MTMathListBuilder {
     .scriptOfScript: "scriptscriptstyle",
   ]
 
+  // Comprehensive mapping of \not command combinations to Unicode negated symbols
+  public static let notCombinations: [String: String] = [
+    // Primary targets (user requested)
+    "equiv": "\u{2262}",  // ≢ Not equivalent
+    "subset": "\u{2284}",  // ⊄ Not subset
+    "in": "\u{2209}",  // ∉ Not element of
+
+    // Additional standard negations
+    "sim": "\u{2241}",  // ≁ Not similar
+    "approx": "\u{2249}",  // ≉ Not approximately equal
+    "cong": "\u{2247}",  // ≇ Not congruent
+    "parallel": "\u{2226}",  // ∦ Not parallel
+    "subseteq": "\u{2288}",  // ⊈ Not subset or equal
+    "supset": "\u{2285}",  // ⊅ Not superset
+    "supseteq": "\u{2289}",  // ⊉ Not superset or equal
+    "=": "\u{2260}",  // ≠ Not equal (alternative to \neq)
+  ]
+
   init(string: String) {
     self.error = nil
     self.string = string
@@ -134,10 +200,67 @@ public struct MTMathListBuilder {
     self.spacesAllowed = false
   }
 
+  // MARK: - Delimiter Detection
+
+  /// Detects and strips LaTeX math delimiters from the input string.
+  /// Returns the cleaned content and the detected math mode.
+  /// Supports: $...$ \(...\) $$...$$ \[...\] and environments
+  func detectAndStripDelimiters(from str: String) -> (String, MathMode) {
+    let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    // Check display delimiters first (more specific patterns)
+
+    // \[...\] - LaTeX display math
+    if trimmed.hasPrefix("\\[") && trimmed.hasSuffix("\\]") && trimmed.count > 4 {
+      let content = String(trimmed.dropFirst(2).dropLast(2))
+      return (content, .display)
+    }
+
+    // $$...$$ - TeX display math (check before single $)
+    if trimmed.hasPrefix("$$") && trimmed.hasSuffix("$$") && trimmed.count > 4 {
+      let content = String(trimmed.dropFirst(2).dropLast(2))
+      return (content, .display)
+    }
+
+    // Check inline delimiters
+
+    // \(...\) - LaTeX inline math
+    if trimmed.hasPrefix("\\(") && trimmed.hasSuffix("\\)") && trimmed.count > 4 {
+      let content = String(trimmed.dropFirst(2).dropLast(2))
+      return (content, .inline)
+    }
+
+    // $...$ - TeX inline math (must check after $$)
+    if trimmed.hasPrefix("$") && trimmed.hasSuffix("$") && trimmed.count > 2
+      && !trimmed.hasPrefix("$$")
+    {
+      let content = String(trimmed.dropFirst(1).dropLast(1))
+      return (content, .inline)
+    }
+
+    // Check if it's an environment (\begin{...}\end{...})
+    // These are handled by existing logic and are display mode by default
+    if trimmed.hasPrefix("\\begin{") {
+      return (str, .display)
+    }
+
+    // No delimiters found - default to display mode (current behavior for backward compatibility)
+    return (str, .display)
+  }
+
   // MARK: - MTMathList builder functions
 
   /// Builds a mathlist from the internal `string`. Returns nil if there is an error.
   public mutating func build() -> MTMathList? {
+    // Detect and strip delimiters, updating the string and mode
+    let (cleanedString, mode) = detectAndStripDelimiters(from: self.string)
+    self.string = cleanedString
+    self.currentCharIndex = cleanedString.startIndex
+    self.mathMode = mode
+
+    // If inline mode, we could optionally prepend a \textstyle command
+    // to force inline rendering of operators. For now, just track the mode.
+
     let list = self.buildInternal(false)
     if self.hasCharacters && error == nil {
       self.setError(.mismatchBraces, message: "Mismatched braces: \(self.string)")
@@ -146,6 +269,14 @@ public struct MTMathListBuilder {
     if error != nil {
       return nil
     }
+
+    // Optionally: Add style hint for inline mode
+    if mode == .inline && list != nil && !list!.atoms.isEmpty {
+      // Prepend \textstyle to force inline rendering
+      let styleAtom = MTMathStyle(style: .text)
+      list!.atoms.insert(styleAtom, at: 0)
+    }
+
     return list
   }
 
@@ -237,6 +368,11 @@ public struct MTMathListBuilder {
         // \ means a command
         assert(!oneCharOnly, "This should have been handled before")
         assert(stop == nil, "This should have been handled before")
+        // A braced table consumes its own closing delimiter.
+        if currentEnv?.closesAtBrace == true {
+          self.currentEnv!.ended = true
+          return list
+        }
         // We encountered a closing brace when there is no stop set, that means there was no
         // corresponding opening brace.
         self.setError(.mismatchBraces, message: "Mismatched braces.")
@@ -272,7 +408,7 @@ public struct MTMathListBuilder {
           }
           continue
         }
-        atom = self.atomForCommand(command)
+        atom = self.atom(forCommand: command)
         if atom == nil {
           // this was an unknown command,
           // we flag an error and return
@@ -288,7 +424,7 @@ public struct MTMathListBuilder {
           return list
         } else {
           // Create a new table with the current list and a default env
-          if let table = self.buildTable(env: nil, firstList: list, isRow: false) {
+          if let table = self.buildTable(env: nil, firstList: list, isRow: false, closesAtBrace: stop == "}") {
             return MTMathList(atom: table)
           } else {
             return nil
@@ -300,8 +436,15 @@ public struct MTMathListBuilder {
       } else {
         atom = MTMathAtomFactory.atom(forCharacter: char)
         if atom == nil {
-          // Not a recognized character
-          continue
+          // Not a recognized character in standard math mode
+          // In text mode (spacesAllowed && roman style), accept any Unicode character for fallback font support
+          // This enables Chinese, Japanese, Korean, emoji, etc. in \text{} commands
+          if spacesAllowed && currentFontStyle == .roman {
+            atom = MTMathAtom(type: .ordinary, value: String(char))
+          } else {
+            // In math mode or non-text commands, skip unrecognized characters
+            continue
+          }
         }
       }
 
@@ -329,6 +472,17 @@ public struct MTMathListBuilder {
 
   // MARK: - MTMathList to LaTeX conversion
 
+  private static func matrixAlignmentOption(_ table: MTMathTable) -> String? {
+    guard table.environment == "matrix", let alignment = table.alignments.first,
+      table.alignments.count == table.numColumns, table.alignments.allSatisfy({ $0 == alignment })
+    else { return nil }
+    switch alignment {
+    case .left: return "l"
+    case .right: return "r"
+    case .center: return nil
+    }
+  }
+
   /// This converts the MTMathList to LaTeX.
   public static func mathListToString(_ ml: MTMathList?) -> String {
     var str = ""
@@ -347,9 +501,18 @@ public struct MTMathListBuilder {
         }
         if atom.type == .fraction {
           if let frac = atom as? MTFraction {
-            if frac.hasRule {
+            if frac.isContinuedFraction {
+              // Generate \cfrac with optional alignment
+              if frac.alignment != "c" {
+                str +=
+                  "\\cfrac[\(frac.alignment)]{\(mathListToString(frac.numerator!))}{\(mathListToString(frac.denominator!))}"
+              } else {
+                str +=
+                  "\\cfrac{\(mathListToString(frac.numerator!))}{\(mathListToString(frac.denominator!))}"
+              }
+            } else if frac.hasRule {
               str +=
-                "\\frac{\(mathListToString(frac.numerator!))}{\(mathListToString(frac.denominator!))}"
+                "\\\(frac.fractionCommand){\(mathListToString(frac.numerator!))}{\(mathListToString(frac.denominator!))}"
             } else {
               let command: String
               if frac.leftDelimiter.isEmpty && frac.rightDelimiter.isEmpty {
@@ -397,19 +560,25 @@ public struct MTMathListBuilder {
           }
         } else if atom.type == .table {
           if let table = atom as? MTMathTable {
-            if !table.environment.isEmpty {
-              str += "\\begin{\(table.environment)}"
+            let alignment = matrixAlignmentOption(table)
+            let environment = alignment == nil ? table.environment : "matrix*"
+            if table.environment == "substack" {
+              str += "\\substack{"
+            } else if !table.environment.isEmpty {
+              str += "\\begin{\(environment)}"
+              if let alignment { str += "[\(alignment)]" }
             }
 
             for i in 0..<table.numRows {
               let row = table.cells[i]
               for j in 0..<row.count {
-                let cell = row[j]
-                if table.environment == "matrix" {
-                  if cell.atoms.count >= 1 && cell.atoms[0].type == .style {
-                    // remove first atom
-                    cell.atoms.removeFirst()
-                  }
+                let cell = MTMathList(atoms: row[j].atoms)
+                if let first = cell.atoms.first as? MTMathStyle,
+                  (table.environment == "matrix" && first.style == .text)
+                    || (table.environment == "smallmatrix" && first.style == .script)
+                {
+                  // The environment recreates its own leading style when parsed.
+                  cell.atoms.removeFirst()
                 }
                 if table.environment == "eqalign" || table.environment == "aligned"
                   || table.environment == "split"
@@ -430,8 +599,10 @@ public struct MTMathListBuilder {
                 str += "\\\\ "
               }
             }
-            if !table.environment.isEmpty {
-              str += "\\end{\(table.environment)}"
+            if table.environment == "substack" {
+              str += "}"
+            } else if !table.environment.isEmpty {
+              str += "\\end{\(environment)}"
             }
           }
         } else if atom.type == .overline {
@@ -444,6 +615,11 @@ public struct MTMathListBuilder {
             str += "\\underline"
             str += "{\(mathListToString(underline.innerList!))}"
           }
+        } else if atom.type == .boxed {
+          if let boxed = atom as? MTBoxed {
+            str += "\\boxed"
+            str += "{\(mathListToString(boxed.innerList))}"
+          }
         } else if atom.type == .accent {
           if let accent = atom as? MTAccent {
             str +=
@@ -451,15 +627,27 @@ public struct MTMathListBuilder {
           }
         } else if atom.type == .largeOperator {
           let op = atom as! MTLargeOperator
-          let command = MTMathAtomFactory.latexSymbolName(for: atom)
-          let originalOp = MTMathAtomFactory.atom(forLatexSymbol: command!) as! MTLargeOperator
-          str += "\\\(command!) "
-          if originalOp.limits != op.limits {
-            if op.limits {
-              str += "\\limits "
-            } else {
-              str += "\\nolimits "
+          let command = MTMathAtomFactory.latexSymbolName(for: op)
+          if let command, let originalOp = MTMathAtomFactory.atom(forLatexSymbol: command) as? MTLargeOperator {
+            str += "\\\(command) "
+            if originalOp.limits != op.limits {
+              if op.limits {
+                str += "\\limits "
+              } else {
+                str += "\\nolimits "
+              }
             }
+          } else {
+            let name: String
+            if let command {
+              // A non-operator symbol can still spell the complete name (for example, \alpha).
+              name = "\\\(command)"
+            } else {
+              // Use ordinary LaTeX symbol spelling inside composite names, including escapes.
+              let characters = op.nucleus.map { MTMathAtom(type: .ordinary, value: String($0)) }
+              name = mathListToString(MTMathList(atoms: characters))
+            }
+            str += "\\operatorname\(op.limits ? "*" : ""){\(name)}"
           }
         } else if atom.type == .space {
           if let space = atom as? MTMathSpace {
@@ -520,7 +708,27 @@ public struct MTMathListBuilder {
     return ""
   }
 
-  mutating func atomForCommand(_ command: String) -> MTMathAtom? {
+  private mutating func readFraction(_ command: String) -> MTFraction? {
+    let fraction = MTFraction()
+    switch command {
+    case "cfrac":
+      fraction.isContinuedFraction = true
+      switch readOptionalAlignment() {
+      case .left: fraction.alignment = "l"
+      case .right: fraction.alignment = "r"
+      case .center, nil: break
+      }
+      guard error == nil else { return nil }
+    case "dfrac": fraction.forcedStyle = .display
+    case "tfrac": fraction.forcedStyle = .text
+    default: break
+    }
+    fraction.numerator = buildInternal(true)
+    fraction.denominator = buildInternal(true)
+    return fraction
+  }
+
+  mutating func atom(forCommand command: String) -> MTMathAtom? {
     if let atom = MTMathAtomFactory.atom(forLatexSymbol: command) {
       return atom
     }
@@ -528,12 +736,8 @@ public struct MTMathListBuilder {
       // The command is an accent
       accent.innerList = self.buildInternal(true)
       return accent
-    } else if command == "frac" {
-      // A fraction command has 2 arguments
-      let frac = MTFraction()
-      frac.numerator = self.buildInternal(true)
-      frac.denominator = self.buildInternal(true)
-      return frac
+    } else if ["frac", "cfrac", "dfrac", "tfrac"].contains(command) {
+      return readFraction(command)
     } else if command == "binom" {
       // A binom command has 2 arguments
       let frac = MTFraction(hasRule: false)
@@ -542,6 +746,29 @@ public struct MTMathListBuilder {
       frac.leftDelimiter = "("
       frac.rightDelimiter = ")"
       return frac
+    } else if command == "operatorname" || command == "operatorname*" {
+      // \operatorname{name} creates a custom operator with proper spacing
+      // \operatorname*{name} creates an operator with limits above/below
+      let hasLimits = command.hasSuffix("*")
+
+      // Parse the operator name
+      let content = self.buildInternal(true)
+
+      // Convert the parsed content to a string
+      var operatorName = ""
+      if let atoms = content?.atoms {
+        for atom in atoms {
+          operatorName += atom.nucleus
+        }
+      }
+
+      if operatorName.isEmpty {
+        let errorMessage = "Missing operator name for \\operatorname"
+        self.setError(.invalidCommand, message: errorMessage)
+        return nil
+      }
+
+      return MTLargeOperator(value: operatorName, limits: hasLimits)
     } else if command == "sqrt" {
       // A sqrt command with one argument
       let rad = MTRadical()
@@ -588,13 +815,29 @@ public struct MTMathListBuilder {
       let under = MTUnderLine()
       under.innerList = self.buildInternal(true)
       return under
-    } else if command == "begin" {
-      let env = self.readEnvironment()
-      if env == nil {
-        return nil
+    } else if command == "boxed" {
+      // The boxed command has 1 argument
+      let boxed = MTBoxed()
+      boxed.innerList = self.buildInternal(true)
+      return boxed
+    } else if command == "substack" {
+      while hasCharacters && string[currentCharIndex].isWhitespace { _ = getNextCharacter() }
+      let table: MTMathTable?
+      if hasCharacters && string[currentCharIndex] == "{" {
+        _ = getNextCharacter()
+        table = buildTable(env: nil, firstList: nil, isRow: false, closesAtBrace: true) as? MTMathTable
+      } else {
+        // TeX also permits a single unbraced token as the argument.
+        guard let argument = buildInternal(true), error == nil else { return nil }
+        table = MTMathAtomFactory.table(withEnvironment: nil, rows: [[argument]], error: &error) as? MTMathTable
       }
-      let table = self.buildTable(env: env, firstList: nil, isRow: false)
+      table?.environment = "substack"
       return table
+    } else if command == "begin" {
+      guard let env = readEnvironment() else { return nil }
+      let alignment = env.hasSuffix("*") ? readOptionalAlignment() : nil
+      guard error == nil else { return nil }
+      return buildTable(env: env, alignment: alignment, firstList: nil, isRow: false)
     } else if command == "color" {
       // A color command has 2 arguments
       let mathColor = MTMathColor()
@@ -625,6 +868,42 @@ public struct MTMathListBuilder {
       mathColorbox.colorString = color!
       mathColorbox.innerList = self.buildInternal(true)
       return mathColorbox
+    } else if command == "pmod" {
+      // A pmod command has 1 argument - creates (mod n)
+      let inner = MTInner()
+      inner.leftBoundary = MTMathAtomFactory.boundary(forDelimiter: "(")
+      inner.rightBoundary = MTMathAtomFactory.boundary(forDelimiter: ")")
+
+      let innerList = MTMathList()
+
+      // Add the "mod" operator (upright text)
+      let modOperator = MTMathAtomFactory.atom(forLatexSymbol: "mod")!
+      innerList.add(modOperator)
+
+      // Add medium space between "mod" and argument (6mu)
+      let space = MTMathSpace(space: 6.0)
+      innerList.add(space)
+
+      // Parse the argument from braces
+      let argument = self.buildInternal(true)
+      if let argList = argument {
+        innerList.append(argList)
+      }
+
+      inner.innerList = innerList
+      return inner
+    } else if command == "not" {
+      // Handle \not command with lookahead for comprehensive negation support
+      let nextCommand = self.peekNextCommand()
+
+      if let negatedUnicode = Self.notCombinations[nextCommand] {
+        self.consumeNextCommand()  // Remove base symbol from stream
+        return MTMathAtom(type: .relation, value: negatedUnicode)
+      } else {
+        let errorMessage = "Unsupported \\not\\\(nextCommand) combination"
+        self.setError(.invalidCommand, message: errorMessage)
+        return nil
+      }
     } else {
       let errorMessage = "Invalid command \\\(command)"
       self.setError(.invalidCommand, message: errorMessage)
@@ -729,7 +1008,7 @@ public struct MTMathListBuilder {
         return list
       } else {
         // Create a new table with the current list and a default env
-        if let table = self.buildTable(env: nil, firstList: list, isRow: true) {
+        if let table = self.buildTable(env: nil, firstList: list, isRow: true, closesAtBrace: stopChar == "}") {
           return MTMathList(atom: table)
         }
       }
@@ -788,86 +1067,6 @@ public struct MTMathListBuilder {
     }
   }
 
-  mutating func atom(forCommand command: String) -> MTMathAtom? {
-    if let atom = MTMathAtomFactory.atom(forLatexSymbol: command) {
-      return atom
-    }
-    if let accent = MTMathAtomFactory.accent(withName: command) {
-      accent.innerList = self.buildInternal(true)
-      return accent
-    } else if command == "frac" {
-      let frac = MTFraction()
-      frac.numerator = self.buildInternal(true)
-      frac.denominator = self.buildInternal(true)
-      return frac
-    } else if command == "binom" {
-      let frac = MTFraction(hasRule: false)
-      frac.numerator = self.buildInternal(true)
-      frac.denominator = self.buildInternal(true)
-      frac.leftDelimiter = "("
-      frac.rightDelimiter = ")"
-      return frac
-    } else if command == "sqrt" {
-      let rad = MTRadical()
-      let char = self.getNextCharacter()
-      if char == "[" {
-        rad.degree = self.buildInternal(false, stopChar: "]")
-        rad.radicand = self.buildInternal(true)
-      } else {
-        self.unlookCharacter()
-        rad.radicand = self.buildInternal(true)
-      }
-      return rad
-    } else if command == "left" {
-      let oldInner = self.currentInnerAtom
-      self.currentInnerAtom = MTInner()
-      self.currentInnerAtom?.leftBoundary = self.getBoundaryAtom("left")
-      if self.currentInnerAtom?.leftBoundary == nil {
-        return nil
-      }
-      self.currentInnerAtom!.innerList = self.buildInternal(false)
-      if self.currentInnerAtom?.rightBoundary == nil {
-        self.setError(.missingRight, message: "Missing \\right")
-        return nil
-      }
-      let newInner = self.currentInnerAtom
-      currentInnerAtom = oldInner
-      return newInner
-    } else if command == "overline" {
-      let over = MTOverLine()
-      over.innerList = self.buildInternal(true)
-
-      return over
-    } else if command == "underline" {
-      let under = MTUnderLine()
-      under.innerList = self.buildInternal(true)
-
-      return under
-    } else if command == "begin" {
-      if let env = self.readEnvironment() {
-        let table = self.buildTable(env: env, firstList: nil, isRow: false)
-        return table
-      } else {
-        return nil
-      }
-    } else if command == "color" {
-      // A color command has 2 arguments
-      let mathColor = MTMathColor()
-      mathColor.colorString = self.readColor()!
-      mathColor.innerList = self.buildInternal(true)
-      return mathColor
-    } else if command == "colorbox" {
-      // A color command has 2 arguments
-      let mathColorbox = MTMathColorbox()
-      mathColorbox.colorString = self.readColor()!
-      mathColorbox.innerList = self.buildInternal(true)
-      return mathColorbox
-    } else {
-      self.setError(.invalidCommand, message: "Invalid command \\\(command)")
-      return nil
-    }
-  }
-
   mutating func readEnvironment() -> String? {
     if !self.expectCharacter("{") {
       // We didn't find an opening brace, so no env found.
@@ -876,7 +1075,8 @@ public struct MTMathListBuilder {
     }
 
     self.skipSpaces()
-    let env = self.readString()
+    var env = readString()
+    if consumeStar() { env.append("*") }
 
     if !self.expectCharacter("}") {
       // We didn"t find an closing brace, so invalid format.
@@ -886,15 +1086,62 @@ public struct MTMathListBuilder {
     return env
   }
 
+  /// Reads optional alignment parameter for continued fractions and starred matrices: [r], [l], or [c]
+  mutating func readOptionalAlignment() -> MTColumnAlignment? {
+    self.skipSpaces()
+
+    // Check if there's an opening bracket
+    guard hasCharacters && string[currentCharIndex] == "[" else {
+      return nil
+    }
+
+    _ = getNextCharacter()  // consume '['
+    self.skipSpaces()
+
+    guard hasCharacters else {
+      self.setError(.characterNotFound, message: "Missing alignment specifier after [")
+      return nil
+    }
+
+    let alignChar = getNextCharacter()
+    let alignment: MTColumnAlignment?
+
+    switch alignChar {
+    case "l":
+      alignment = .left
+    case "c":
+      alignment = .center
+    case "r":
+      alignment = .right
+    default:
+      self.setError(
+        .invalidEnv, message: "Invalid alignment specifier: \(alignChar). Must be l, c, or r")
+      return nil
+    }
+
+    self.skipSpaces()
+
+    if !self.expectCharacter("]") {
+      self.setError(.characterNotFound, message: "Missing ] after alignment specifier")
+      return nil
+    }
+
+    return alignment
+  }
+
   func MTAssertNotSpace(_ ch: Character) {
     assert(ch >= "\u{21}" && ch <= "\u{7E}", "Expected non-space character \(ch)")
   }
 
-  mutating func buildTable(env: String?, firstList: MTMathList?, isRow: Bool) -> MTMathAtom? {
+  mutating func buildTable(
+    env: String?, alignment: MTColumnAlignment? = nil, firstList: MTMathList?, isRow: Bool,
+    closesAtBrace: Bool = false
+  ) -> MTMathAtom? {
     // Save the current env till an new one gets built.
     let oldEnv = self.currentEnv
-
-    currentEnv = MTEnvProperties(name: env)
+    defer { currentEnv = oldEnv }
+    currentEnv = MTEnvProperties(name: env, alignment: alignment)
+    currentEnv?.closesAtBrace = closesAtBrace
 
     var currentRow = 0
     var currentCol = 0
@@ -926,6 +1173,10 @@ public struct MTMathListBuilder {
       }
     }
 
+    if !currentEnv!.ended && closesAtBrace {
+      setError(.mismatchBraces, message: "Missing closing brace")
+      return nil
+    }
     if !currentEnv!.ended && currentEnv!.envName != nil {
       self.setError(.missingEnd, message: "Missing \\end")
       return nil
@@ -933,12 +1184,12 @@ public struct MTMathListBuilder {
 
     var error: NSError? = self.error
     let table = MTMathAtomFactory.table(
-      withEnvironment: currentEnv?.envName, rows: rows, error: &error)
+      withEnvironment: currentEnv?.envName, alignment: currentEnv?.alignment, rows: rows,
+      error: &error)
     if table == nil && self.error == nil {
       self.error = error
       return nil
     }
-    self.currentEnv = oldEnv
     return table
   }
 
@@ -986,11 +1237,19 @@ public struct MTMathListBuilder {
         self.unlookCharacter()
       }
     }
-    return self.readString()
+    var command = readString()
+    if command == "operatorname" && consumeStar() { command.append("*") }
+    return command
+  }
+
+  private mutating func consumeStar() -> Bool {
+    guard hasCharacters && string[currentCharIndex] == "*" else { return false }
+    _ = getNextCharacter()
+    return true
   }
 
   mutating func readString() -> String {
-    // a string of all upper and lower case characters.
+    // Control words end at the first non-letter.
     var output = ""
     while self.hasCharacters {
       let char = self.getNextCharacter()
