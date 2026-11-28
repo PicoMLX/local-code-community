@@ -403,6 +403,32 @@ final class AppleUtilitiesTests: XCTestCase {
     XCTAssertEqual(try database.messages(afterID: 5, chatIDs: [1, 4], limit: 10), [])
     XCTAssertEqual(try database.messages(afterID: 0, chatIDs: [], limit: 10), [])
     XCTAssertEqual(try database.latestMessageID(), 5)
+
+    var cursor: Int64 = 5
+    func poll() throws -> [MessagesDatabase.Message] {
+      try database.pollMessages(after: &cursor, chatIDs: [1, 4], limit: 100)
+    }
+    sql(
+      """
+      WITH RECURSIVE ids(id) AS (VALUES(6) UNION ALL SELECT id + 1 FROM ids WHERE id < 110)
+      INSERT INTO message (ROWID, text) SELECT id, CASE WHEN id < 105 THEN 'note' END FROM ids;
+      INSERT INTO chat_message_join SELECT 1, ROWID FROM message WHERE ROWID >= 6;
+      """)
+    let first = try poll()
+    XCTAssertEqual(first.map(\.id), Array(Int64(6)...105))
+    XCTAssertNil(first.last?.text)
+    XCTAssertEqual(cursor, 105)
+
+    sql("INSERT INTO message (text) VALUES ('arrived between polls');")
+    sql("INSERT INTO chat_message_join VALUES (4, 111);")
+    XCTAssertEqual(try poll().map(\.id), Array(Int64(106)...111))
+    XCTAssertEqual(cursor, 111)
+
+    sql("INSERT INTO message (text) VALUES ('unrelated');")
+    sql("INSERT INTO chat_message_join VALUES (2, 112);")
+    XCTAssertEqual(try poll(), [])
+    XCTAssertEqual(cursor, 112)
+    XCTAssertEqual(try poll(), [])
   }
 
   func testMessagesOpenFailuresDoNotCreateDatabase() throws {

@@ -162,6 +162,16 @@ public final class MessagesDatabase {
     return sqlite3_column_int64(statement, 0)
   }
 
+  /// Reads one page of new messages and advances the polling cursor.
+  public func pollMessages(after cursor: inout Int64, chatIDs: [Int64], limit: Int) throws -> [Message] {
+    // An empty page can skip unrelated rows visible before the read. A later watermark could
+    // include a matching message that arrived after the read.
+    let watermark = try latestMessageID()
+    let page = try messages(afterID: cursor, chatIDs: chatIDs, limit: limit)
+    cursor = page.last?.id ?? max(cursor, watermark)
+    return page
+  }
+
   /// Messages in `chatIDs` after `afterID`, oldest first.
   public func messages(afterID: Int64, chatIDs: [Int64], limit: Int) throws -> [Message] {
     guard !chatIDs.isEmpty else { return [] }
