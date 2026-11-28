@@ -2267,6 +2267,43 @@ final class MTMathListBuilderTests: XCTestCase {
     }
   }
 
+  func testSubstackRowsStayInsideTheEnclosingTable() throws {
+    for env in ["matrix", "aligned"] {
+      let input = "\\begin{\(env)}\\substack{a\\\\b}&c\\\\d&e\\end{\(env)}+z"
+      let parsed = try XCTUnwrap(MTMathListBuilder.build(fromString: input), input)
+      let encoded = MTMathListBuilder.mathListToString(parsed)
+      let decoded = try XCTUnwrap(MTMathListBuilder.build(fromString: encoded), encoded)
+      for list in [parsed, decoded] {
+        XCTAssertEqual(list.atoms.suffix(2).map(\.nucleus), ["+", "z"])
+        let outer = try XCTUnwrap(list.atoms.first as? MTMathTable)
+        XCTAssertEqual(outer.cells.map(\.count), [2, 2])
+        guard outer.cells.map(\.count) == [2, 2] else { continue }
+        let stack = try XCTUnwrap(outer.cells[0][0].atoms.last as? MTMathTable)
+        XCTAssertEqual(stack.cells.map { $0.map { $0.atoms.map(\.nucleus).joined() } }, [["a"], ["b"]])
+        XCTAssertEqual(outer.cells[0][1].atoms.last?.nucleus, "c")
+        XCTAssertEqual(outer.cells[1][0].atoms.last?.nucleus, "d")
+        XCTAssertEqual(outer.cells[1][1].atoms.last?.nucleus, "e")
+      }
+    }
+  }
+
+  func testSubstackRetainsNestedTablesAndChecksItsOwnBrace() throws {
+    let input = "\\substack{\\begin{matrix}a&b\\end{matrix}}"
+    let parsed = try XCTUnwrap(MTMathListBuilder.build(fromString: input))
+    let stack = try XCTUnwrap(parsed.atoms.first as? MTMathTable)
+    XCTAssertEqual(stack.cells.map(\.count), [1])
+    let inner = try XCTUnwrap(stack.cells.first?.first?.atoms.last as? MTMathTable)
+    XCTAssertEqual(inner.cells.map(\.count), [2])
+    for malformed in ["\\substack{a\\\\b", "a\\\\b}"] {
+      var error: NSError?
+      XCTAssertNil(MTMathListBuilder.build(fromString: malformed, error: &error), malformed)
+      XCTAssertEqual(error?.code, MTParseErrors.mismatchBraces.rawValue, malformed)
+    }
+    for valid in ["a\\\\b", "{a\\\\b}+c", "\\substack x"] {
+      XCTAssertNotNil(MTMathListBuilder.build(fromString: valid), valid)
+    }
+  }
+
   func testSubstack() throws {
     // Test \substack for multi-line subscripts and limits
 
@@ -2513,6 +2550,27 @@ final class MTMathListBuilderTests: XCTestCase {
     var error: NSError?
     XCTAssertNil(MTMathListBuilder.build(fromString: "\\begin{matrix*}[q]x\\end{matrix*}", error: &error))
     XCTAssertNotNil(error)
+  }
+
+  func testStarredMatrixAlignmentSurvivesSerializationWithItsDelimiters() throws {
+    for (env, option, expected, left, right) in [
+      ("matrix*", "l", MTColumnAlignment.left, "", ""), ("pmatrix*", "r", .right, "(", ")"),
+      ("bmatrix*", "l", .left, "[", "]"),
+    ] {
+      let input = "\\begin{\(env)}[\(option)]a&bb\\\\cc&d\\end{\(env)}"
+      let list = try XCTUnwrap(MTMathListBuilder.build(fromString: input))
+      let encoded = MTMathListBuilder.mathListToString(list)
+      let reparsed = try XCTUnwrap(MTMathListBuilder.build(fromString: encoded), encoded)
+      let atom = try XCTUnwrap(reparsed.atoms.first)
+      let inner = atom as? MTInner
+      XCTAssertEqual(inner?.leftBoundary?.nucleus ?? "", left)
+      XCTAssertEqual(inner?.rightBoundary?.nucleus ?? "", right)
+      let table = try XCTUnwrap((atom as? MTMathTable) ?? inner?.innerList?.atoms.first as? MTMathTable)
+      XCTAssertEqual(table.alignments, [expected, expected], encoded)
+      XCTAssertEqual(table.cells.map { $0.map { $0.atoms.map(\.nucleus).joined() } },
+                     [["a", "bb"], ["cc", "d"]], encoded)
+      XCTAssertEqual(MTMathListBuilder.mathListToString(reparsed), encoded)
+    }
   }
 
   func testSmallMatrix() throws {

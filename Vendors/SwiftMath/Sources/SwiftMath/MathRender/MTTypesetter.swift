@@ -1327,7 +1327,7 @@ class MTTypesetter {
 
     let display = MTFractionDisplay(
       withNumerator: numeratorDisplay, denominator: denominatorDisplay, position: currentPosition,
-      range: frac!.indexRange)
+      range: frac!.indexRange, numeratorAlignment: frac!.isContinuedFraction ? frac!.alignment : "c")
 
     display.numeratorUp = numeratorShiftUp
     display.denominatorDown = denominatorShiftDown

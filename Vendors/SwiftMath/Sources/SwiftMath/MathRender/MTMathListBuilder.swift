@@ -13,6 +13,7 @@ import Foundation
 struct MTEnvProperties {
   var envName: String?
   var ended: Bool
+  var closesAtBrace = false
   var numRows: Int
   var alignment: MTColumnAlignment?  // Optional alignment for starred matrix environments
 
@@ -367,10 +368,8 @@ public struct MTMathListBuilder {
         // \ means a command
         assert(!oneCharOnly, "This should have been handled before")
         assert(stop == nil, "This should have been handled before")
-        // Special case: } terminates implicit table (envName == nil) created by \\
-        // This happens when \\ is used inside braces: \substack{a \\ b}
-        if self.currentEnv != nil && self.currentEnv!.envName == nil {
-          // Mark environment as ended, don't consume the }
+        // A braced table consumes its own closing delimiter.
+        if currentEnv?.closesAtBrace == true {
           self.currentEnv!.ended = true
           return list
         }
@@ -425,7 +424,7 @@ public struct MTMathListBuilder {
           return list
         } else {
           // Create a new table with the current list and a default env
-          if let table = self.buildTable(env: nil, firstList: list, isRow: false) {
+          if let table = self.buildTable(env: nil, firstList: list, isRow: false, closesAtBrace: stop == "}") {
             return MTMathList(atom: table)
           } else {
             return nil
@@ -472,6 +471,17 @@ public struct MTMathListBuilder {
   }
 
   // MARK: - MTMathList to LaTeX conversion
+
+  private static func matrixAlignmentOption(_ table: MTMathTable) -> String? {
+    guard table.environment == "matrix", let alignment = table.alignments.first,
+      table.alignments.count == table.numColumns, table.alignments.allSatisfy({ $0 == alignment })
+    else { return nil }
+    switch alignment {
+    case .left: return "l"
+    case .right: return "r"
+    case .center: return nil
+    }
+  }
 
   /// This converts the MTMathList to LaTeX.
   public static func mathListToString(_ ml: MTMathList?) -> String {
@@ -550,14 +560,19 @@ public struct MTMathListBuilder {
           }
         } else if atom.type == .table {
           if let table = atom as? MTMathTable {
-            if !table.environment.isEmpty {
-              str += "\\begin{\(table.environment)}"
+            let alignment = matrixAlignmentOption(table)
+            let environment = alignment == nil ? table.environment : "matrix*"
+            if table.environment == "substack" {
+              str += "\\substack{"
+            } else if !table.environment.isEmpty {
+              str += "\\begin{\(environment)}"
+              if let alignment { str += "[\(alignment)]" }
             }
 
             for i in 0..<table.numRows {
               let row = table.cells[i]
               for j in 0..<row.count {
-                let cell = row[j]
+                let cell = MTMathList(atoms: row[j].atoms)
                 if table.environment == "matrix" {
                   if cell.atoms.count >= 1 && cell.atoms[0].type == .style {
                     // remove first atom
@@ -583,8 +598,10 @@ public struct MTMathListBuilder {
                 str += "\\\\ "
               }
             }
-            if !table.environment.isEmpty {
-              str += "\\end{\(table.environment)}"
+            if table.environment == "substack" {
+              str += "}"
+            } else if !table.environment.isEmpty {
+              str += "\\end{\(environment)}"
             }
           }
         } else if atom.type == .overline {
@@ -803,33 +820,17 @@ public struct MTMathListBuilder {
       boxed.innerList = self.buildInternal(true)
       return boxed
     } else if command == "substack" {
-      // \substack reads ONE braced argument containing rows separated by \\
-      // Similar to how \frac reads {numerator}{denominator}
-
-      // Read the braced content using standard pattern
-      let content = self.buildInternal(true)
-
-      if content == nil {
-        return nil
+      while hasCharacters && string[currentCharIndex].isWhitespace { _ = getNextCharacter() }
+      let table: MTMathTable?
+      if hasCharacters && string[currentCharIndex] == "{" {
+        _ = getNextCharacter()
+        table = buildTable(env: nil, firstList: nil, isRow: false, closesAtBrace: true) as? MTMathTable
+      } else {
+        // TeX also permits a single unbraced token as the argument.
+        guard let argument = buildInternal(true), error == nil else { return nil }
+        table = MTMathAtomFactory.table(withEnvironment: nil, rows: [[argument]], error: &error) as? MTMathTable
       }
-
-      // The content may already be a table if \\ was encountered
-      // Check if we got a table from the \\ parsing
-      if content!.atoms.count == 1, let tableAtom = content!.atoms.first as? MTMathTable {
-        return tableAtom
-      }
-
-      // Otherwise, single row - wrap in table
-      var rows = [[MTMathList]]()
-      rows.append([content!])
-
-      var error: NSError? = self.error
-      let table = MTMathAtomFactory.table(withEnvironment: nil, rows: rows, error: &error)
-      if table == nil && self.error == nil {
-        self.error = error
-        return nil
-      }
-
+      table?.environment = "substack"
       return table
     } else if command == "begin" {
       guard let env = readEnvironment() else { return nil }
@@ -1006,7 +1007,7 @@ public struct MTMathListBuilder {
         return list
       } else {
         // Create a new table with the current list and a default env
-        if let table = self.buildTable(env: nil, firstList: list, isRow: true) {
+        if let table = self.buildTable(env: nil, firstList: list, isRow: true, closesAtBrace: stopChar == "}") {
           return MTMathList(atom: table)
         }
       }
@@ -1132,12 +1133,14 @@ public struct MTMathListBuilder {
   }
 
   mutating func buildTable(
-    env: String?, alignment: MTColumnAlignment? = nil, firstList: MTMathList?, isRow: Bool
+    env: String?, alignment: MTColumnAlignment? = nil, firstList: MTMathList?, isRow: Bool,
+    closesAtBrace: Bool = false
   ) -> MTMathAtom? {
     // Save the current env till an new one gets built.
     let oldEnv = self.currentEnv
-
+    defer { currentEnv = oldEnv }
     currentEnv = MTEnvProperties(name: env, alignment: alignment)
+    currentEnv?.closesAtBrace = closesAtBrace
 
     var currentRow = 0
     var currentCol = 0
@@ -1169,6 +1172,10 @@ public struct MTMathListBuilder {
       }
     }
 
+    if !currentEnv!.ended && closesAtBrace {
+      setError(.mismatchBraces, message: "Missing closing brace")
+      return nil
+    }
     if !currentEnv!.ended && currentEnv!.envName != nil {
       self.setError(.missingEnd, message: "Missing \\end")
       return nil
@@ -1182,7 +1189,6 @@ public struct MTMathListBuilder {
       self.error = error
       return nil
     }
-    self.currentEnv = oldEnv
     return table
   }
 

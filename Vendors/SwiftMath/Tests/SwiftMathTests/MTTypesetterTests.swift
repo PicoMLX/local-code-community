@@ -32,6 +32,44 @@ final class MTTypesetterTests: XCTestCase {
     try super.tearDownWithError()
   }
 
+  func testContinuedFractionAlignsOnlyTheNumerator() throws {
+    let font = try XCTUnwrap(MTFontManager.fontManager.defaultFont)
+    for (command, factor) in [("cfrac[l]", 0.0), ("cfrac[r]", 1), ("cfrac[c]", 0.5),
+                              ("cfrac", 0.5), ("frac", 0.5)] {
+      for operands in ["{a}{b+c}", "{a+b}{c}"] {
+        let list = try XCTUnwrap(MTMathListBuilder.build(fromString: "x+\\" + command + operands))
+        let line = try XCTUnwrap(MTTypesetter.createLineForMathList(list, font: font, style: .display))
+        let fraction = try XCTUnwrap(line.subDisplays.last as? MTFractionDisplay)
+        let numerator = try XCTUnwrap(fraction.numerator)
+        let denominator = try XCTUnwrap(fraction.denominator)
+        XCTAssertGreaterThan(fraction.position.x, 0)
+        XCTAssertNotEqual(numerator.width, denominator.width)
+        for position in [fraction.position, CGPoint(x: 37, y: 11)] {
+          fraction.position = position
+          XCTAssertEqual(numerator.position.x, position.x + (fraction.width - numerator.width) * factor,
+                         accuracy: 0.001, command)
+          XCTAssertEqual(denominator.position.x, position.x + (fraction.width - denominator.width) / 2,
+                         accuracy: 0.001, command)
+        }
+      }
+    }
+  }
+
+  func testNestedContinuedFractionKeepsItsOwnAlignment() throws {
+    let font = try XCTUnwrap(MTFontManager.fontManager.defaultFont)
+    let list = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\cfrac[l]{a}{\\cfrac[r]{b}{c+d}}"))
+    let line = try XCTUnwrap(MTTypesetter.createLineForMathList(list, font: font, style: .display))
+    let outer = try XCTUnwrap(line.subDisplays.first as? MTFractionDisplay)
+    let outerNumerator = try XCTUnwrap(outer.numerator)
+    let inner = try XCTUnwrap(outer.denominator?.subDisplays.first as? MTFractionDisplay)
+    let innerNumerator = try XCTUnwrap(inner.numerator)
+    XCTAssertGreaterThan(outer.width, outerNumerator.width)
+    XCTAssertGreaterThan(inner.width, innerNumerator.width)
+    XCTAssertEqual(outerNumerator.position.x, outer.position.x, accuracy: 0.001)
+    XCTAssertEqual(innerNumerator.position.x + innerNumerator.width, inner.position.x + inner.width,
+                   accuracy: 0.001)
+  }
+
   func testForcedFractionUsesTheRequestedLayoutAndRestoresSurroundingStyle() throws {
     let font = try XCTUnwrap(MTFontManager.fontManager.defaultFont)
     let operands = "{\\sum_{i=1}^n i}{x^2}"

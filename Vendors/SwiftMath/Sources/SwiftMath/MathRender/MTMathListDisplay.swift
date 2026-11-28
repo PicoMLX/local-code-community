@@ -306,6 +306,7 @@ public class MTFractionDisplay: MTDisplay {
      */
   public fileprivate(set) var denominator: MTMathListDisplay?
 
+  private let numeratorAlignment: String
   var numeratorUp: CGFloat = 0 { didSet { self.updateNumeratorPosition() } }
   var denominatorDown: CGFloat = 0 { didSet { self.updateDenominatorPosition() } }
   var linePosition: CGFloat = 0
@@ -313,8 +314,9 @@ public class MTFractionDisplay: MTDisplay {
 
   init(
     withNumerator numerator: MTMathListDisplay?, denominator: MTMathListDisplay?, position: CGPoint,
-    range: NSRange
+    range: NSRange, numeratorAlignment: String
   ) {
+    self.numeratorAlignment = numeratorAlignment
     super.init()
     self.numerator = numerator
     self.denominator = denominator
@@ -348,9 +350,15 @@ public class MTFractionDisplay: MTDisplay {
   }
 
   func updateNumeratorPosition() {
-    guard numerator != nil else { return }
-    numerator!.position = CGPointMake(
-      self.position.x + (self.width - numerator!.width) / 2, self.position.y + self.numeratorUp)
+    guard let numerator else { return }
+    let extraWidth = width - numerator.width
+    let offset: CGFloat
+    switch numeratorAlignment {
+    case "l": offset = 0
+    case "r": offset = extraWidth
+    default: offset = extraWidth / 2
+    }
+    numerator.position = CGPoint(x: position.x + offset, y: position.y + numeratorUp)
   }
 
   override var position: CGPoint {
