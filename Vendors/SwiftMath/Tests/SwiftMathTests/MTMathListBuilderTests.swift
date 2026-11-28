@@ -2430,116 +2430,31 @@ final class MTMathListBuilderTests: XCTestCase {
     }
   }
 
-  func testDisplayStyleFraction() throws {
-    // Test \dfrac - display-style fraction
-    let str = "\\dfrac{1}{2}"
-    var error: NSError? = nil
-    let list = MTMathListBuilder.build(fromString: str, error: &error)
-    let desc = "Error for string: \(str)"
-
-    XCTAssertNil(error, desc)
-    let unwrappedList = try XCTUnwrap(list, desc)
-    XCTAssertEqual(unwrappedList.atoms.count, 1, desc)
-
-    let frac = try XCTUnwrap(unwrappedList.atoms[0] as? MTFraction, desc)
-    XCTAssertEqual(frac.type, .fraction, desc)
-    XCTAssertTrue(frac.hasRule, desc)
-
-    // Check numerator
-    let numerator = try XCTUnwrap(frac.numerator, desc)
-    XCTAssertTrue(numerator.atoms.count >= 1, "Numerator should have at least style atom")
-
-    // First atom should be displaystyle
-    if numerator.atoms.count > 1 {
-      let styleAtom = numerator.atoms[0] as? MTMathStyle
-      XCTAssertNotNil(styleAtom, "First atom should be style atom")
-      XCTAssertEqual(styleAtom?.style, .display, "Should be display style")
+  func testContinuedFractionAlignmentMustBeComplete() throws {
+    for suffix in ["[", "[l", "[]", "[x]", "[l{a}{b}"] {
+      var error: NSError?
+      XCTAssertNil(MTMathListBuilder.build(fromString: "\\cfrac" + suffix, error: &error), suffix)
+      XCTAssertNotNil(error, suffix)
+      var builder = MTMathListBuilder(string: suffix)
+      XCTAssertNil(builder.atom(forCommand: "cfrac"), suffix)
+      XCTAssertNotNil(builder.error, suffix)
     }
-
-    // Check denominator
-    let denominator = try XCTUnwrap(frac.denominator, desc)
-    XCTAssertTrue(denominator.atoms.count >= 1, "Denominator should have at least style atom")
-
-    if denominator.atoms.count > 1 {
-      let styleAtom = denominator.atoms[0] as? MTMathStyle
-      XCTAssertNotNil(styleAtom, "First atom should be style atom")
-      XCTAssertEqual(styleAtom?.style, .display, "Should be display style")
+    for alignment in ["l", "c", "r"] {
+      let list = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\cfrac[\(alignment)]{a}{b}"))
+      XCTAssertEqual((list.atoms.first as? MTFraction)?.alignment, alignment)
     }
   }
 
-  func testTextStyleFraction() throws {
-    // Test \tfrac - text-style fraction
-    let str = "\\tfrac{a}{b}"
-    var error: NSError? = nil
-    let list = MTMathListBuilder.build(fromString: str, error: &error)
-    let desc = "Error for string: \(str)"
-
-    XCTAssertNil(error, desc)
-    let unwrappedList = try XCTUnwrap(list, desc)
-    XCTAssertEqual(unwrappedList.atoms.count, 1, desc)
-
-    let frac = try XCTUnwrap(unwrappedList.atoms[0] as? MTFraction, desc)
-    XCTAssertEqual(frac.type, .fraction, desc)
-    XCTAssertTrue(frac.hasRule, desc)
-
-    // Check numerator
-    let numerator = try XCTUnwrap(frac.numerator, desc)
-    XCTAssertTrue(numerator.atoms.count >= 1, "Numerator should have at least style atom")
-
-    if numerator.atoms.count > 1 {
-      let styleAtom = numerator.atoms[0] as? MTMathStyle
-      XCTAssertNotNil(styleAtom, "First atom should be style atom")
-      XCTAssertEqual(styleAtom?.style, .text, "Should be text style")
-    }
-
-    // Check denominator
-    let denominator = try XCTUnwrap(frac.denominator, desc)
-    XCTAssertTrue(denominator.atoms.count >= 1, "Denominator should have at least style atom")
-
-    if denominator.atoms.count > 1 {
-      let styleAtom = denominator.atoms[0] as? MTMathStyle
-      XCTAssertNotNil(styleAtom, "First atom should be style atom")
-      XCTAssertEqual(styleAtom?.style, .text, "Should be text style")
-    }
-  }
-
-  func testDisplayAndTextStyleFractions() throws {
-    // Test the original LaTeX from the user's issue
-    let str = "y'=-\\dfrac{2}{x^{3}}"
-    var error: NSError? = nil
-    let list = MTMathListBuilder.build(fromString: str, error: &error)
-    let desc = "Error for string: \(str)"
-
-    XCTAssertNil(error, desc)
-    let unwrappedList = try XCTUnwrap(list, desc)
-    XCTAssertTrue(unwrappedList.atoms.count >= 4, "Should have y, ', =, -, and fraction")
-
-    // Find the fraction atom
-    var foundFraction = false
-    for atom in unwrappedList.atoms {
-      if atom.type == .fraction {
-        foundFraction = true
-        let frac = atom as! MTFraction
-
-        // Check that numerator has displaystyle
-        if let numerator = frac.numerator, numerator.atoms.count > 0 {
-          let firstAtom = numerator.atoms[0]
-          if let styleAtom = firstAtom as? MTMathStyle {
-            XCTAssertEqual(styleAtom.style, .display, "Should force display style")
-          }
-        }
-        break
-      }
-    }
-
-    XCTAssertTrue(foundFraction, "Should find fraction in the expression")
-
-    // Test nested dfrac and tfrac
-    let nestedStr = "\\dfrac{\\tfrac{a}{b}}{c}"
-    error = nil
-    let nestedList = MTMathListBuilder.build(fromString: nestedStr, error: &error)
-    XCTAssertNil(error, "Should parse nested dfrac/tfrac")
-    XCTAssertNotNil(nestedList, "Should parse nested dfrac/tfrac")
+  func testForcedFractionStylesSurviveFinalizationAndSerialization() throws {
+    let latex = "\\dfrac{\\tfrac{a}{b}}{c}"
+    let list = try XCTUnwrap(MTMathListBuilder.build(fromString: latex))
+    let outer = try XCTUnwrap(list.finalized.atoms.first as? MTFraction)
+    let inner = try XCTUnwrap(outer.numerator?.atoms.first as? MTFraction)
+    XCTAssertEqual(outer.forcedStyle, .display)
+    XCTAssertEqual(inner.forcedStyle, .text)
+    XCTAssertEqual(inner.numerator?.atoms.map(\.nucleus), ["a"])
+    XCTAssertEqual(inner.denominator?.atoms.map(\.nucleus), ["b"])
+    XCTAssertEqual(MTMathListBuilder.mathListToString(list), latex)
   }
 
   func testBoldsymbol() throws {
@@ -2566,55 +2481,38 @@ final class MTMathListBuilderTests: XCTestCase {
     }
   }
 
+  func testCommandFollowedByMultiplication() throws {
+    let product = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\alpha*x"))
+    let spaced = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\alpha * x"))
+    XCTAssertEqual(product.atoms.map(\.nucleus), spaced.atoms.map(\.nucleus))
+    XCTAssertEqual(product.atoms.map(\.type), [.variable, .binaryOperator, .variable])
+  }
+
   func testStarredMatrices() throws {
-    // Test starred matrix environments with alignment
-    let testCases = [
-      ("\\begin{pmatrix*}[r] 1 & 2 \\\\ 3 & 4 \\end{pmatrix*}", "pmatrix* right align"),
-      ("\\begin{bmatrix*}[l] a & b \\\\ c & d \\end{bmatrix*}", "bmatrix* left align"),
-      ("\\begin{vmatrix*}[c] x & y \\\\ z & w \\end{vmatrix*}", "vmatrix* center align"),
-      (
-        "\\begin{matrix*}[r] 10 & 20 \\\\ 30 & 40 \\end{matrix*}",
-        "matrix* right align (no delimiters)"
-      ),
-    ]
-
-    for (latex, desc) in testCases {
-      print("Testing: \(desc)")
-      print("  LaTeX: \(latex)")
-      var error: NSError? = nil
-      let list = MTMathListBuilder.build(fromString: latex, error: &error)
-
-      if let err = error {
-        print("  ERROR: \(err.localizedDescription)")
-      } else if list == nil {
-        print("  List is nil but no error")
-      } else {
-        print("  SUCCESS: Got \(list!.atoms.count) atoms")
+    for (environment, option, alignment) in [
+      ("pmatrix*", "[r]", MTColumnAlignment.right), ("bmatrix*", "[l]", .left),
+      ("vmatrix*", "[c]", .center), ("matrix*", "[r]", .right), ("matrix*", "", .center),
+    ] {
+      let latex = "\\begin{\(environment)}\(option)a & b \\\\ c & d\\end{\(environment)}"
+      let list = try XCTUnwrap(MTMathListBuilder.build(fromString: latex), latex)
+      let atom = try XCTUnwrap(list.atoms.first)
+      let table = try XCTUnwrap(
+        (atom as? MTMathTable) ?? (atom as? MTInner)?.innerList?.atoms.first as? MTMathTable)
+      XCTAssertEqual(table.cells.count, 2)
+      XCTAssertEqual(table.numColumns, 2)
+      for col in 0..<table.numColumns {
+        XCTAssertEqual(table.get(alignmentForColumn: col), alignment, latex)
       }
-
-      let unwrappedList = try XCTUnwrap(list, "Should parse: \(desc)")
-      XCTAssertNil(error, "Should not error on \(desc): \(error?.localizedDescription ?? "")")
-      XCTAssertTrue(unwrappedList.atoms.count >= 1, "\(desc) should have atoms")
-
-      // Verify we have a table structure
-      var foundTable = false
-      for atom in unwrappedList.atoms {
-        if atom.type == .table {
-          foundTable = true
-          break
-        }
-        // Check inside inner atoms (for matrices with delimiters)
-        if atom.type == .inner, let inner = atom as? MTInner, let innerList = inner.innerList {
-          for innerAtom in innerList.atoms {
-            if innerAtom.type == .table {
-              foundTable = true
-              break
-            }
-          }
-        }
-      }
-      XCTAssertTrue(foundTable, "\(desc) should contain a table structure")
+      XCTAssertEqual(table.cells[0][0].atoms.map(\.nucleus), ["", "a"], latex)
     }
+    let unstarred = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\begin{matrix}[r]a\\end{matrix}"))
+    let plain = try XCTUnwrap(unstarred.atoms.first as? MTMathTable)
+    XCTAssertEqual(plain.get(alignmentForColumn: 0), .center)
+    XCTAssertEqual(plain.cells[0][0].atoms.map(\.nucleus), ["", "[", "r", "]", "a"])
+
+    var error: NSError?
+    XCTAssertNil(MTMathListBuilder.build(fromString: "\\begin{matrix*}[q]x\\end{matrix*}", error: &error))
+    XCTAssertNotNil(error)
   }
 
   func testSmallMatrix() throws {

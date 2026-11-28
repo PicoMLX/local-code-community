@@ -356,6 +356,7 @@ func getBboxDetails(_ bbox: CGRect, ascent: inout CGFloat, descent: inout CGFloa
 class MTTypesetter {
   var font: MTFont!
   var displayAtoms = [MTDisplay]()
+  private var wrappedRowStarts: [Int] = []
   var currentPosition = CGPoint.zero
   var currentLine: NSMutableAttributedString!
   var currentAtoms = [MTMathAtom]()  // List of atoms that make the line
@@ -835,106 +836,8 @@ class MTTypesetter {
 
         currentLine.append(current!)
 
-        // Universal line breaking: only for simple atoms (no scripts)
-        // This works for text, mixed text+math, and simple equations
-        let isSimpleAtom = (atom.subScript == nil && atom.superScript == nil)
-
-        while isSimpleAtom && maxWidth > 0 {
-          // Measure the current line width
-          let attrString = currentLine.mutableCopy() as! NSMutableAttributedString
-          attrString.addAttribute(
-            kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
-            range: NSMakeRange(0, attrString.length))
-          let ctLine = CTLineCreateWithAttributedString(attrString)
-          let lineWidth = CGFloat(CTLineGetTypographicBounds(ctLine, nil, nil, nil))
-
-          if lineWidth > maxWidth {
-            // Line is too wide - need to find a break point
-            let currentText = currentLine.string
-
-            // Use Unicode-aware line breaking with number protection
-            if let breakIndex = findBestBreakPoint(
-              in: currentText, font: styleFont.ctFont, maxWidth: maxWidth),
-              breakIndex > currentText.startIndex, breakIndex < currentText.endIndex
-            {
-              // Split the line at the suggested break point
-              let breakOffset = currentText.distance(from: currentText.startIndex, to: breakIndex)
-
-              // Create attributed string for the first line
-              let firstLine = NSMutableAttributedString(
-                string: String(currentText.prefix(breakOffset)))
-              firstLine.addAttribute(
-                kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
-                range: NSMakeRange(0, firstLine.length))
-
-              // Check if first line still exceeds maxWidth - need to find earlier break point
-              let firstLineCT = CTLineCreateWithAttributedString(firstLine)
-              let firstLineWidth = CGFloat(CTLineGetTypographicBounds(firstLineCT, nil, nil, nil))
-
-              if firstLineWidth > maxWidth {
-                // Need to break earlier - find previous break point
-                let firstLineText = firstLine.string
-                if let earlierBreakIndex = findBestBreakPoint(
-                  in: firstLineText, font: styleFont.ctFont, maxWidth: maxWidth),
-                  earlierBreakIndex > firstLineText.startIndex,
-                  earlierBreakIndex < firstLineText.endIndex
-                {
-                  let earlierOffset = firstLineText.distance(
-                    from: firstLineText.startIndex, to: earlierBreakIndex)
-                  let earlierLine = NSMutableAttributedString(
-                    string: String(firstLineText.prefix(earlierOffset)))
-                  earlierLine.addAttribute(
-                    kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
-                    range: NSMakeRange(0, earlierLine.length))
-
-                  // Flush the earlier line
-                  currentLine = earlierLine
-                  currentAtoms = []  // Approximate - we're splitting
-                  self.addDisplayLine()
-
-                  // Move down for new line
-                  currentPosition.y -= styleFont.fontSize * 1.5
-                  currentPosition.x = 0
-
-                  // Remaining text includes everything after the earlier break
-                  let remainingText =
-                    String(firstLineText.suffix(from: earlierBreakIndex))
-                    + String(currentText.suffix(from: breakIndex))
-                  currentLine = NSMutableAttributedString(string: remainingText)
-                  currentAtoms = []
-                  currentLineIndexRange = NSMakeRange(NSNotFound, NSNotFound)
-                } else {
-                  break
-                }
-              } else {
-                // First line fits - proceed with normal wrapping
-                // Keep track of atoms that belong to the first line
-                let firstLineAtoms = currentAtoms
-
-                // Flush the first line
-                currentLine = firstLine
-                currentAtoms = firstLineAtoms
-                self.addDisplayLine()
-
-                // Move down for new line and reset x position
-                currentPosition.y -= styleFont.fontSize * 1.5
-                currentPosition.x = 0
-
-                // Start the new line with the content after the break
-                let remainingText = String(currentText.suffix(from: breakIndex))
-                currentLine = NSMutableAttributedString(string: remainingText)
-
-                // Reset atom list for new line
-                currentAtoms = []
-                currentLineIndexRange = NSMakeRange(NSNotFound, NSNotFound)
-              }
-            } else {
-              // An unbreakable word or protected number may still overflow.
-              break
-            }
-          } else {
-            break
-          }
+        if atom.subScript == nil && atom.superScript == nil {
+          checkAndBreakLine()
         }
         // add the atom to the current range
         if currentLineIndexRange.location == NSNotFound {
@@ -975,6 +878,7 @@ class MTTypesetter {
     if currentLine.length > 0 {
       self.addDisplayLine()
     }
+    separateWrappedRows()
     if spaced && lastType != nil {
       // If spaced then add an interelement space between the last type and close
       let display = displayAtoms.last
@@ -986,28 +890,28 @@ class MTTypesetter {
   // MARK: - Unicode-aware Line Breaking
 
   /// Find the best break point using Core Text, with conservative number protection
-  func findBestBreakPoint(in text: String, font: CTFont, maxWidth: CGFloat) -> String.Index? {
-    let attributes: [NSAttributedString.Key: Any] = [
-      kCTFontAttributeName as NSAttributedString.Key: font
-    ]
-    let attrString = NSAttributedString(string: text, attributes: attributes)
-    let typesetter = CTTypesetterCreateWithAttributedString(attrString as CFAttributedString)
+  func findBestBreakPoint(in attributedText: NSAttributedString, maxWidth: CGFloat) -> String.Index? {
+    guard maxWidth > 0 else { return nil }
+    let text = attributedText.string
+    let typesetter = CTTypesetterCreateWithAttributedString(attributedText)
     let suggestedBreak = CTTypesetterSuggestLineBreak(typesetter, 0, Double(maxWidth))
+    guard suggestedBreak > 0,
+      var index = String.Index(utf16Offset: suggestedBreak, in: text).samePosition(in: text)
+    else { return nil }
 
-    guard suggestedBreak > 0 && suggestedBreak < text.utf16.count,
-      let breakIndex = String.Index(
-        text.utf16.index(text.utf16.startIndex, offsetBy: suggestedBreak), within: text)
-    else {
-      return nil
+    // Core Text can suggest a trailing space or a first glyph wider than the available space.
+    // Check the rendered prefix, including its kerning, before placing it beside existing math.
+    while index > text.startIndex {
+      if index < text.endIndex && isBreakingSafeForNumbers(text: text, breakIndex: index) {
+        let length = index.utf16Offset(in: text)
+        let prefix = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: length))
+        if CTLineGetTypographicBounds(prefix, nil, nil, nil) <= maxWidth {
+          return index
+        }
+      }
+      index = text.index(before: index)
     }
-
-    // Conservative check: verify we're not breaking within a number
-    if isBreakingSafeForNumbers(text: text, breakIndex: breakIndex) {
-      return breakIndex
-    }
-
-    // If the suggested break would split a number, find the previous safe break point
-    return findPreviousSafeBreak(in: text, before: breakIndex)
+    return nil
   }
 
   /// Check if breaking at this index would split a number
@@ -1066,115 +970,55 @@ class MTTypesetter {
     return true  // Safe to break
   }
 
-  /// Find previous safe break point before the given index
-  func findPreviousSafeBreak(in text: String, before breakIndex: String.Index) -> String.Index? {
-    var currentIndex = breakIndex
-
-    // Walk backwards to find a space or safe break
-    while currentIndex > text.startIndex {
-      currentIndex = text.index(before: currentIndex)
-
-      // Prefer breaking at whitespace (safest option)
-      if text[currentIndex].isWhitespace {
-        return text.index(after: currentIndex)  // Break after the space
-      }
-
-      // Check if this would be safe
-      if isBreakingSafeForNumbers(text: text, breakIndex: currentIndex) {
-        return currentIndex
-      }
-    }
-
-    return nil
-  }
-
-  /// Check if the current line exceeds maxWidth and break if needed
+  /// Wrap pending text in the space left by displays already placed on this baseline.
   func checkAndBreakLine() {
-    guard maxWidth > 0 && currentLine.length > 0 else { return }
-
-    // Measure the current line width
-    let attrString = currentLine.mutableCopy() as! NSMutableAttributedString
-    attrString.addAttribute(
-      kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
-      range: NSMakeRange(0, attrString.length))
-    let ctLine = CTLineCreateWithAttributedString(attrString)
-    let lineWidth = CGFloat(CTLineGetTypographicBounds(ctLine, nil, nil, nil))
-
-    guard lineWidth > maxWidth else { return }
-
-    // Line is too wide - need to find a break point
-    let currentText = currentLine.string
-
-    // Use Unicode-aware line breaking with number protection
-    if let breakIndex = findBestBreakPoint(
-      in: currentText, font: styleFont.ctFont, maxWidth: maxWidth)
-    {
-      // Split the line at the suggested break point
-      let breakOffset = currentText.distance(from: currentText.startIndex, to: breakIndex)
-
-      // Create attributed string for the first line
-      let firstLine = NSMutableAttributedString(string: String(currentText.prefix(breakOffset)))
-      firstLine.addAttribute(
+    guard maxWidth > 0 else { return }
+    while currentLine.length > 0 {
+      currentLine.addAttribute(
         kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
-        range: NSMakeRange(0, firstLine.length))
+        range: NSRange(location: 0, length: currentLine.length))
+      let line = CTLineCreateWithAttributedString(currentLine)
+      let availableWidth = maxWidth - currentPosition.x
+      guard CTLineGetTypographicBounds(line, nil, nil, nil) > availableWidth else { return }
 
-      // Check if first line still exceeds maxWidth - need to find earlier break point
-      let firstLineCT = CTLineCreateWithAttributedString(firstLine)
-      let firstLineWidth = CGFloat(CTLineGetTypographicBounds(firstLineCT, nil, nil, nil))
-
-      if firstLineWidth > maxWidth {
-        // Need to break earlier - find previous break point
-        let firstLineText = firstLine.string
-        if let earlierBreakIndex = findBestBreakPoint(
-          in: firstLineText, font: styleFont.ctFont, maxWidth: maxWidth)
-        {
-          let earlierOffset = firstLineText.distance(
-            from: firstLineText.startIndex, to: earlierBreakIndex)
-          let earlierLine = NSMutableAttributedString(
-            string: String(firstLineText.prefix(earlierOffset)))
-          earlierLine.addAttribute(
-            kCTFontAttributeName as NSAttributedString.Key, value: styleFont.ctFont as Any,
-            range: NSMakeRange(0, earlierLine.length))
-
-          // Flush the earlier line
-          currentLine = earlierLine
-          currentAtoms = []
-          self.addDisplayLine()
-
-          // Move down for new line
-          currentPosition.y -= styleFont.fontSize * 1.5
-          currentPosition.x = 0
-
-          // Remaining text includes everything after the earlier break
-          let remainingText =
-            String(firstLineText.suffix(from: earlierBreakIndex))
-            + String(currentText.suffix(from: breakIndex))
-          currentLine = NSMutableAttributedString(string: remainingText)
-          currentAtoms = []
-          currentLineIndexRange = NSMakeRange(NSNotFound, NSNotFound)
-          return
-        }
+      if let index = findBestBreakPoint(in: currentLine, maxWidth: availableWidth) {
+        let length = index.utf16Offset(in: currentLine.string)
+        let tail = currentLine.attributedSubstring(
+          from: NSRange(location: length, length: currentLine.length - length))
+        currentLine.deleteCharacters(in: NSRange(location: length, length: tail.length))
+        addDisplayLine()
+        currentLine.append(tail)
+      } else if currentPosition.x <= 0 {
+        // A single glyph or protected number can exceed even a fresh line.
+        return
       }
 
-      // Keep track of atoms that belong to the first line
-      let firstLineAtoms = currentAtoms
-
-      // Flush the first line
-      currentLine = firstLine
-      currentAtoms = firstLineAtoms
-      self.addDisplayLine()
-
-      // Move down for new line and reset x position
+      wrappedRowStarts.append(displayAtoms.count)
       currentPosition.y -= styleFont.fontSize * 1.5
       currentPosition.x = 0
+    }
+  }
 
-      // Start the new line with the content after the break
-      let remainingText = String(currentText.suffix(from: breakIndex))
-      currentLine = NSMutableAttributedString(string: remainingText)
+  /// Keep the normal baseline spacing, increasing it where tall math would overlap the next row.
+  private func separateWrappedRows() {
+    guard !wrappedRowStarts.isEmpty else { return }
+    var start = 0
+    var previousBottom: CGFloat?
+    var offset: CGFloat = 0
+    for end in wrappedRowStarts + [displayAtoms.count] {
+      let row = displayAtoms[start..<end]
+      start = end
+      guard let top = row.map({ $0.position.y + $0.ascent }).max(),
+        let bottom = row.map({ $0.position.y - $0.descent }).min()
+      else { continue }
 
-      // Reset atom list for new line
-      currentAtoms = []
-      currentLineIndexRange = NSMakeRange(NSNotFound, NSNotFound)
+      if let previousBottom {
+        offset = min(offset, previousBottom - top)
+      }
+      if offset < 0 {
+        for display in row { display.position.y += offset }
+      }
+      previousBottom = bottom + offset
     }
   }
 
@@ -1413,6 +1257,12 @@ class MTTypesetter {
   }
 
   func makeFraction(_ frac: MTFraction?) -> MTDisplay? {
+    let surroundingStyle = style
+    if let forcedStyle = frac?.forcedStyle { style = forcedStyle }
+    defer {
+      if style != surroundingStyle { style = surroundingStyle }
+    }
+
     // lay out the parts of the fraction
     let numeratorStyle: MTLineStyle
     let denominatorStyle: MTLineStyle

@@ -32,6 +32,27 @@ final class MTTypesetterTests: XCTestCase {
     try super.tearDownWithError()
   }
 
+  func testForcedFractionUsesTheRequestedLayoutAndRestoresSurroundingStyle() throws {
+    let font = try XCTUnwrap(MTFontManager.fontManager.defaultFont)
+    let operands = "{\\sum_{i=1}^n i}{x^2}"
+    for (command, forced) in [("dfrac", MTLineStyle.display), ("tfrac", .text)] {
+      let surrounding = MTLineStyle.script
+      let input = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\" + command + operands + "z"))
+      let target = try XCTUnwrap(MTTypesetter.createLineForMathList(input, font: font, style: surrounding))
+      let plain = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\frac" + operands))
+      let expected = try XCTUnwrap(MTTypesetter.createLineForMathList(plain, font: font, style: forced))
+      let fraction = try XCTUnwrap(target.subDisplays.first as? MTFractionDisplay)
+      XCTAssertEqual(fraction.width, expected.width, accuracy: 0.001, command)
+      XCTAssertEqual(fraction.ascent, expected.ascent, accuracy: 0.001, command)
+      XCTAssertEqual(fraction.descent, expected.descent, accuracy: 0.001, command)
+
+      let tail = try XCTUnwrap(target.subDisplays.last as? MTCTLineDisplay)
+      let z = try XCTUnwrap(MTMathListBuilder.build(fromString: "z"))
+      let reference = try XCTUnwrap(MTTypesetter.createLineForMathList(z, font: font, style: surrounding))
+      XCTAssertEqual(tail.width, reference.width, accuracy: 0.001, command)
+    }
+  }
+
   func testSimpleVariable() throws {
     let mathList = MTMathList()
     mathList.add(MTMathAtomFactory.atom(forCharacter: "x"))

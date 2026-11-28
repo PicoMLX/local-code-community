@@ -87,8 +87,9 @@ final class MTWidthConstrainedLayoutTests: XCTestCase {
     let font = try XCTUnwrap(font)
     let typesetter = MTTypesetter(withFont: font, style: .text, cramped: false, spaced: false)
     let maxWidth = try (width(prefix) + width(prefix + next)) / 2
-    let index = try XCTUnwrap(
-      typesetter.findBestBreakPoint(in: text, font: font.ctFont, maxWidth: maxWidth))
+    let attributedText = NSAttributedString(
+      string: text, attributes: [kCTFontAttributeName as NSAttributedString.Key: font.ctFont as Any])
+    let index = try XCTUnwrap(typesetter.findBestBreakPoint(in: attributedText, maxWidth: maxWidth))
 
     XCTAssertEqual(String(text[..<index]), prefix)
     XCTAssertLessThanOrEqual(try width(String(text[..<index])), maxWidth)
@@ -150,6 +151,36 @@ final class MTWidthConstrainedLayoutTests: XCTestCase {
     for (earlier, later) in zip(lines, lines.dropFirst()) {
       XCTAssertGreaterThan(earlier.position.y, later.position.y)
     }
+  }
+
+  func testTextWrapsInTheSpaceRemainingAfterAFraction() throws {
+    let text = "alpha beta gamma"
+    let layout = try display("\\frac{1}{\\frac{1}{\\frac{1}{x}}}\\text{\(text)}", maxWidth: width(text))
+    let fraction = try XCTUnwrap(layout.subDisplays.first as? MTFractionDisplay)
+    let lines = layout.subDisplays.compactMap { $0 as? MTCTLineDisplay }
+    XCTAssertGreaterThan(lines.count, 1)
+    XCTAssertEqual(lines.map { $0.attributedString!.string }.joined(), text)
+    XCTAssertEqual(lines.first?.position.y, fraction.position.y)
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(lines.first).position.x, fraction.width)
+    let second = try XCTUnwrap(lines.dropFirst().first)
+    XCTAssertLessThanOrEqual(second.position.y + second.ascent, fraction.position.y - fraction.descent + 0.001)
+    for line in lines {
+      XCTAssertLessThanOrEqual(line.position.x + line.width, try width(text) + 0.001)
+    }
+  }
+
+  func testProtectedNumberMovesIntactWhenItFitsOnlyOnAFreshLine() throws {
+    let number = "12345678"
+    let maxWidth = try width(number) + 0.1
+    let layout = try display("\\frac{1}{\\frac{1}{\\frac{1}{x}}}\\text{\(number)}", maxWidth: maxWidth)
+    let fraction = try XCTUnwrap(layout.subDisplays.first as? MTFractionDisplay)
+    let lines = layout.subDisplays.compactMap { $0 as? MTCTLineDisplay }
+    XCTAssertEqual(lines.count, 1)
+    let line = try XCTUnwrap(lines.first)
+    XCTAssertEqual(line.attributedString?.string, number)
+    XCTAssertLessThanOrEqual(line.position.y + line.ascent, fraction.position.y - fraction.descent + 0.001)
+    XCTAssertEqual(line.position.x, 0)
+    XCTAssertLessThanOrEqual(layout.width, maxWidth)
   }
 
   func testProtectedNumberWithoutInteriorBreakRemainsOnOneLine() throws {
