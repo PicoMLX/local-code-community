@@ -11,7 +11,7 @@
     weak var delegate: (any MessagingChannelDelegate)?
 
     private static let pollInterval: DispatchTimeInterval = .seconds(2)
-    /// How often to look for a note to self begun since, which takes a scan of every message.
+    /// How often to refresh the account's addresses while no messages are arriving.
     private static let selfChatsInterval: TimeInterval = 30
     /// An answer's own copy, and the copy a note gets on arriving at the account's other address,
     /// show up within this long.
@@ -97,11 +97,10 @@
     private func poll() {
       guard let database else { return }
       do {
-        try refreshSelfChats(force: false)
-        let messages = try database.messages(
-          afterID: lastMessageID, chatIDs: selfChats.map(\.id), limit: 100)
-        // Messages in other chats move the mark too, so they're never read again.
-        lastMessageID = max(messages.last?.id ?? 0, try database.latestMessageID())
+        let messages = try database.pollMessages(after: &lastMessageID, limit: 100) { hasNewRows in
+          try refreshSelfChats(force: hasNewRows)
+          return selfChats.map(\.id)
+        }
         let now = Date()
         sentAnswers.removeAll { now.timeIntervalSince($0.date) > Self.echoLifetime }
         receivedNotes.removeAll { now.timeIntervalSince($0.date) > Self.echoLifetime }
@@ -149,8 +148,8 @@
       guard let database,
         force || Date().timeIntervalSince(selfChatsDate) > Self.selfChatsInterval
       else { return }
-      selfChatsDate = Date()
       selfChats = try database.selfChats()
+      selfChatsDate = Date()
     }
 
     /// Connected as the account's addresses, unless an answer couldn't go out. Reports only a change,

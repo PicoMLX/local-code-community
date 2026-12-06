@@ -162,21 +162,40 @@ public final class MessagesDatabase {
     return sqlite3_column_int64(statement, 0)
   }
 
+  /// Reads one page through a watermark sampled before chat discovery. When new rows exist,
+  /// `chatIDs` must refresh the chat list so a newly created self-chat's first note is included.
+  public func pollMessages(
+    after cursor: inout Int64, limit: Int, chatIDs: (_ hasNewRows: Bool) throws -> [Int64]
+  ) throws -> [Message] {
+    let watermark = try latestMessageID()
+    let ids = try chatIDs(watermark > cursor)
+    guard watermark > cursor else { return [] }
+    let page = try messages(afterID: cursor, throughID: watermark, chatIDs: ids, limit: limit)
+    cursor = page.last?.id ?? watermark
+    return page
+  }
+
   /// Messages in `chatIDs` after `afterID`, oldest first.
   public func messages(afterID: Int64, chatIDs: [Int64], limit: Int) throws -> [Message] {
+    try messages(afterID: afterID, throughID: .max, chatIDs: chatIDs, limit: limit)
+  }
+
+  private func messages(afterID: Int64, throughID: Int64, chatIDs: [Int64], limit: Int) throws -> [Message] {
     guard !chatIDs.isEmpty else { return [] }
     let statement = try database.prepare(
       """
       SELECT m.ROWID, m.text, m.attributedBody, \(Self.date), m.is_from_me, h.id, j.chat_id
       FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID
       LEFT JOIN handle h ON h.ROWID = m.handle_id
-      WHERE m.ROWID > ?1 AND j.chat_id IN (\(chatIDs.map { _ in "?" }.joined(separator: ", ")))
+      WHERE m.ROWID > ?1 AND m.ROWID <= ?2
+        AND j.chat_id IN (\(chatIDs.map { _ in "?" }.joined(separator: ", ")))
       ORDER BY m.ROWID ASC LIMIT \(max(limit, 1))
       """)
     defer { sqlite3_finalize(statement) }
     sqlite3_bind_int64(statement, 1, afterID)
+    sqlite3_bind_int64(statement, 2, throughID)
     for (index, chatID) in chatIDs.enumerated() {
-      sqlite3_bind_int64(statement, Int32(index + 2), chatID)
+      sqlite3_bind_int64(statement, Int32(index + 3), chatID)
     }
     var messages = [Message]()
     while try database.step(statement) {
