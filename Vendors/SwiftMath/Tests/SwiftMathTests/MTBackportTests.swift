@@ -54,23 +54,6 @@ final class MTBackportTests: XCTestCase {
     XCTAssertTrue(display.subDisplays.first is MTLargeOpLimitsDisplay)
   }
 
-  func testOperatorNamesRoundTripSymbolsAndLimits() throws {
-    for (input, name, limits) in [
-      ("\\operatorname{\\alpha}_{i}z", "α", false),
-      ("\\operatorname*{a\\alpha b\\_c}_{i}z", "aαb_c", true),
-      ("\\operatorname*{\\%}\\nolimits_{i}z", "%", false),
-      ("\\sum\\nolimits_{i}z", "∑", false),
-    ] {
-      let parsed = try XCTUnwrap(MTMathListBuilder.build(fromString: input), input)
-      let encoded = MTMathListBuilder.mathListToString(parsed)
-      let decoded = try XCTUnwrap(MTMathListBuilder.build(fromString: encoded), encoded)
-      XCTAssertEqual(decoded.atoms.map(\.nucleus), [name, "z"], encoded)
-      let op = try XCTUnwrap(decoded.atoms.first as? MTLargeOperator, encoded)
-      XCTAssertEqual(op.limits, limits, encoded)
-      XCTAssertEqual(op.subScript?.atoms.map(\.nucleus), ["i"], encoded)
-    }
-  }
-
   func testOperatornameKeepsOnlyTheCharactersOfItsName() throws {
     // As upstream: a space command inside the name has no nucleus, so it is left out.
     let list = try XCTUnwrap(MTMathListBuilder.build(fromString: "\\operatorname*{arg\\,max}"))
