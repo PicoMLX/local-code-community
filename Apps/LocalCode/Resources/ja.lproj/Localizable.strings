@@ -52,6 +52,12 @@
 
 "move_to_dot" = "移動先...";
 
+"archive_thread" = "会話をアーカイブ";
+
+"unarchive_thread" = "会話のアーカイブを解除";
+
+"show_archived_threads" = "アーカイブした会話を表示";
+
 "delete_thread_dot" = "会話を削除...";
 
 "delete_thread" = "会話を削除";
@@ -73,6 +79,12 @@
 "clear_directory_browser_data_detail" = "このディレクトリのCookieとその他のWebサイトデータが削除されます。その会話でログインしていたサイトには再度ログインが必要です。";
 
 "clear_bot_browser_data_detail" = "このボットのCookieとその他のWebサイトデータが削除されます。その会話でログインしていたサイトには再度ログインが必要です。";
+
+"clear_context_cache_dot" = "コンテキストキャッシュを消去（%@）...";
+
+"clear_context_cache" = "コンテキストキャッシュを消去";
+
+"clear_context_cache_detail" = "これらの会話について保存されたモデルのコンテキストが削除されます。メッセージは残りますが、長い会話では次のメッセージでモデルが会話を読み直すため、時間がかかります。中断された返信は再開できません。";
 
 "clear" = "消去";
 
@@ -2648,8 +2660,7 @@
 "remote_status_compaction_reserve" = "コンパクション予備: `%@` トークン";
 "remote_status_output_reserve" = "出力予備: `%@` トークン";
 "remote_status_active_history" = "アクティブな履歴: %@ 件のメッセージ";
-"remote_status_current_turn" = "現在のターン: %d / %d ラウンド";
-"remote_status_turn_limit" = "ターン上限: モデル/ツール %d ラウンド";
+"remote_status_current_turn" = "現在のターン: %d ラウンド";
 "remote_status_select_project" = "コンテキスト: プロジェクトを選択してセッションを開始してください。";
 "remote_status_account_quota_not_exposed" = "アカウントのクォータ: このプロバイダのチャット API では公開されていません。";
 "remote_status_openrouter_account" = "OpenRouter アカウント";
@@ -2892,7 +2903,7 @@
 "location" = "場所";
 "serve_context_cache_detail" = "以前のリクエストの続きとなる会話は、すべてを読み直さずに途中から再開します。このファイルはワークスペースフォルダのチャットと共有されます。";
 "limits" = "制限";
-"serve_limits_detail" = "モデルはまだバッチ処理に対応していないため、リクエストは1件ずつ実行されます。最大128件まで待機でき、実行中のチャットが常に優先されます。リクエスト間では何も保存されないため、毎回会話全体を送信します。画像にはまだ対応していません。";
+"serve_limits_detail" = "モデルはまだバッチ処理に対応していないため、リクエストは1件ずつ実行されます。最大128件まで待機でき、実行中のチャットが常に優先されます。リクエスト間では何も保存されないため、毎回会話全体を送信します。画像は、画像を理解できるモデルにBase64データとして送信する必要があります。";
 "port_x_is_in_use" = "ポート%@は別のアプリが使用中です";
 
 "local_model_not_on_phone" = "このモデルはこのiPhoneにありません。大きすぎるため、ここではダウンロードできません。別のモデルを選択してください。";
@@ -2928,6 +2939,7 @@
 "needs_a_bot_token" = "ボットトークンが必要です";
 "needs_messages_permission" = "メッセージの権限が必要です";
 "message_yourself_to_start" = "自分宛てにメッセージを送って開始";
+"messages" = "メッセージ";
 "imessage_detail" = "この Mac やほかのデバイスからメッセージで自分宛てに送ると、Local Code が開いている間そのスレッドで作業できます。上のメッセージの権限でチャットを読み取り、同じチャットで回答します。/help を送るとコマンドを確認できます。";
 "telegram_detail" = "自分の Telegram ボットにメッセージを送ると、Local Code が開いている間そのスレッドで作業できます。@BotFather でボットを作成し、ここでトークンを設定して、ボットにペアリングコードを送信してください。/help を送るとコマンドを確認できます。";
 "discord_detail" = "自分の Discord ボットにメッセージを送ると、Local Code が開いている間そのスレッドで作業できます。Discord Developer Portal でボット付きのアプリケーションを作成し、ここでボットのトークンを設定して、ダイレクトメッセージかメンションでボットにペアリングコードを送信してください。/help を送るとコマンドを確認できます。";

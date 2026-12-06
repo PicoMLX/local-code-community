@@ -8,8 +8,21 @@ protocol ProjectSectionHeaderViewDelegate: AnyObject {
   func projectSectionHeaderViewDidSelectDelete(_ headerView: ProjectSectionHeaderView)
   func projectSectionHeaderViewDidSelectReveal(_ headerView: ProjectSectionHeaderView)
   func projectSectionHeaderView(
+    _ headerView: ProjectSectionHeaderView,
+    showsArchivedThreadsForProjectAt projectPath: String
+  ) -> Bool
+  func projectSectionHeaderView(
+    _ headerView: ProjectSectionHeaderView, didSetShowsArchivedThreads showsArchivedThreads: Bool,
+    forProjectAt projectPath: String)
+  func projectSectionHeaderView(
     _ headerView: ProjectSectionHeaderView, hasBrowserData completion: @escaping (Bool) -> Void)
   func projectSectionHeaderViewDidSelectClearBrowserData(_ headerView: ProjectSectionHeaderView)
+  func projectSectionHeaderView(
+    _ headerView: ProjectSectionHeaderView, contextCacheSizeForProjectAt projectPath: String,
+    completion: @escaping (Int) -> Void)
+  func projectSectionHeaderView(
+    _ headerView: ProjectSectionHeaderView,
+    didSelectClearContextCacheForProjectAt projectPath: String)
 }
 
 final class ProjectSectionHeaderView: UICollectionReusableView {
@@ -47,6 +60,26 @@ final class ProjectSectionHeaderView: UICollectionReusableView {
           self.delegate?.projectSectionHeaderViewDidSelectRename(self)
         })
     }
+    // Checked while the project shows its archived threads, so the menu asks each time it opens.
+    actions.append(
+      UIDeferredMenuElement.uncached { [weak self] completion in
+        guard let self, let delegate = self.delegate else {
+          completion([])
+          return
+        }
+        let showsArchivedThreads = delegate.projectSectionHeaderView(
+          self, showsArchivedThreadsForProjectAt: projectPath)
+        completion([
+          UIAction(
+            title: LocalizedString.forKey("show_archived_threads"),
+            image: UIImage(systemName: "archivebox"), state: showsArchivedThreads ? .on : .off
+          ) { [weak self] _ in
+            guard let self else { return }
+            self.delegate?.projectSectionHeaderView(
+              self, didSetShowsArchivedThreads: !showsArchivedThreads, forProjectAt: projectPath)
+          }
+        ])
+      })
     // Shown only once the project's browsers have saved data, so the menu asks each time it
     // opens.
     actions.append(
@@ -72,6 +105,37 @@ final class ProjectSectionHeaderView: UICollectionReusableView {
           ])
         }
       })
+    // Shown only once the project's context cache takes space worth clearing, so the menu measures
+    // it each time it opens. What it clears is what it measured, even if the header has since been
+    // reused for another project.
+    actions.append(
+      UIDeferredMenuElement.uncached { [weak self] completion in
+        guard let self, let delegate = self.delegate else {
+          completion([])
+          return
+        }
+        delegate.projectSectionHeaderView(self, contextCacheSizeForProjectAt: projectPath) {
+          [weak self] contextCacheSize in
+          let gibibytes = Double(contextCacheSize) / 1024 / 1024 / 1024
+          guard let self, gibibytes >= 0.1 else {
+            completion([])
+            return
+          }
+          completion([
+            UIAction(
+              title: String(
+                format: LocalizedString.forKey("clear_context_cache_dot"),
+                String(format: "%.1fGiB", gibibytes)),
+              image: UIImage(imageLiteralResourceName: "prompt-processing-16").withRenderingMode(
+                .alwaysTemplate)
+            ) { [weak self] _ in
+              guard let self else { return }
+              self.delegate?.projectSectionHeaderView(
+                self, didSelectClearContextCacheForProjectAt: projectPath)
+            }
+          ])
+        }
+      })
     if canModify {
       actions.append(
         UIAction(
@@ -85,6 +149,12 @@ final class ProjectSectionHeaderView: UICollectionReusableView {
         })
     }
     button.menu = UIMenu(children: actions)
+  }
+
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    // A menu left open would become the next project's.
+    button.contextMenuInteraction?.dismissMenu()
   }
 
   private lazy var imageView: UIImageView = {

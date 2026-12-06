@@ -601,6 +601,14 @@ final class ChatWorkflow: Workflow {
     modelIdleTimer?.unloadIfIdle()
   }
 
+  func sceneDidEnterBackground() {
+    Inkling2MiniTextGenerator.BackgroundPause.enterBackground()
+  }
+
+  func sceneWillEnterForeground() {
+    Inkling2MiniTextGenerator.BackgroundPause.enterForeground()
+  }
+
   func applicationWillTerminate() {
     for controller in cliMediaGenerationControllers.values { controller.cancel() }
     for controller in cliDownloadControllers.values { controller.cancel() }
@@ -613,6 +621,9 @@ final class ChatWorkflow: Workflow {
         hibernationGroup.leave()
       }
     }
+    // A turn paused in the background would otherwise wait for the foreground, and its hibernation
+    // with it.
+    Inkling2MiniTextGenerator.BackgroundPause.terminate()
     hibernationGroup.wait()
     stopProjectSecurityScopedResourceAccess()
     // Projects left to their cloud turns finish their writes too.
@@ -2662,11 +2673,11 @@ extension ChatWorkflow: ItemSelectWorkflowDelegate {
           return
         }
       #endif
-      UIApplication.shared.open(fileURLs[0].deletingLastPathComponent())
+      UIApplication.shared.open(
+        ExternalURLPolicy.revealURL(forFolder: fileURLs[0].deletingLastPathComponent()))
     }
     // Keep files another downloaded model still needs, such as an engram its variants share.
-    let filesRequired = LLMZoo.availableFiles(excluding: LLMZoo.self).union(
-      LLMZoo.availableFiles(excluding: specification.file))
+    let filesRequired = LLMZoo.availableFiles(excluding: specification.file)
     let removingFileURLs = fileURLs.filter { !filesRequired.contains($0.lastPathComponent) }
     guard !removingFileURLs.isEmpty else { return UIMenu(children: [revealAction]) }
     let removeDownloadAction = UIAction(
@@ -2754,6 +2765,7 @@ extension ChatWorkflow {
   private func presentSettings(interactive: Bool, completion: (() -> Void)? = nil) {
     dispatchPrecondition(condition: .onQueue(.main))
     viewController.view.endEditing(true)
+    (viewController as? ChatViewControllerForiPhone)?.removeSettingsViewController()
     settingsWorkflow.presentInteractively = interactive
     viewController.present(
       settingsWorkflow.viewControllable, animated: true, completion: completion)
@@ -2996,7 +3008,8 @@ extension ChatWorkflow: ProjectBarControllerDelegate {
     let threadsByProject =
       isPhone
       ? Dictionary(
-        grouping: settingsWorkflow.projectThreads.filter { !$0.newThread }, by: \.projectPath)
+        grouping: settingsWorkflow.listedProjectThreads.filter { !$0.newThread },
+        by: \.projectPath)
       : [:]
     var items = [ItemDisplayCollectionViewCellViewModel]()
     var listedThreads = [ProjectController.Thread]()
@@ -3028,8 +3041,10 @@ extension ChatWorkflow: ProjectBarControllerDelegate {
               title: .title(thread.title ?? LocalizedString.forKey("untitled")),
               backgroundColor: .senaryBackground, detail: thread.lastMessage ?? "",
               thumbnail: .image(
-                #imageLiteral(resourceName: "chat-24").withTintColor(
-                  .secondaryText, renderingMode: .alwaysOriginal)),
+                (thread.archivedAt != 0
+                  ? #imageLiteral(resourceName: "archive-24")
+                  : #imageLiteral(resourceName: "chat-24")).withTintColor(
+                    .secondaryText, renderingMode: .alwaysOriginal)),
               isList: true, titleWeight: .regular)))
         listedThreads.append(thread)
       }
@@ -3876,7 +3891,7 @@ extension ChatWorkflow: ChatInputControllerDelegate {
     scheduler.ask(
       codeAgent, threadId: threadId, ProjectMemory.reviewPrompt,
       isMemoryEnabled: true,
-      temporary: true, allowedTools: [.memory], projectPath: projectPath,
+      temporary: true, allowedTools: [.memory, .read, .more], projectPath: projectPath,
       projectWorkspace: projectWorkspace, workspacePath: workspacePath, webSearchProvider: .disabled
     ) { [weak self, weak scheduler] progress, _ in
       let bashUserInteraction = codeAgent.bashUserInteraction
@@ -4340,6 +4355,21 @@ extension ChatWorkflow {
   ) {
     browserDataStores.removeData(forProjectAt: url)
   }
+
+  func settingsWorkflow(
+    _ workflow: SettingsWorkflow, didConfirmClearContextCacheForProjectAt url: URL
+  ) {
+    let rootURL = workflow.workspaceFolderURL
+    let didStartAccessing = rootURL.startAccessingSecurityScopedResource()
+    // Turns read and write the store on this queue, so a running one keeps it until it finishes or
+    // waits for a tool.
+    queue.async {
+      removeContextCacheStore(projectPath: url.path)
+      if didStartAccessing {
+        rootURL.stopAccessingSecurityScopedResource()
+      }
+    }
+  }
 }
 
 extension ChatWorkflow: BrowserWorkflowDelegate {
@@ -4375,7 +4405,8 @@ extension ChatWorkflow: MessagingBridgeDelegate {
         identifier: identifier,
         projectTitle: titles[thread.projectPath]
           ?? URL(fileURLWithPath: thread.projectPath).lastPathComponent,
-        title: thread.title ?? "", status: status, lastMessage: thread.lastMessage)
+        title: thread.title ?? "", status: status, lastMessage: thread.lastMessage,
+        isArchived: thread.archivedAt != 0)
     }
   }
 

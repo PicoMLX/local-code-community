@@ -14,7 +14,6 @@ public enum RemoteChatError: Error, Equatable, LocalizedError {
   case cancelled
   case sessionUnavailable
   case alreadyRunning
-  case roundLimitReached(maximumRounds: Int)
   case invalidToolArguments(function: String)
   case compactionFailed(String)
   case contextLimitReached
@@ -65,8 +64,6 @@ public enum RemoteChatError: Error, Equatable, LocalizedError {
       return "The remote chat session is not prepared."
     case .alreadyRunning:
       return "A remote request is already running."
-    case .roundLimitReached(let maximumRounds):
-      return "The remote agent stopped after \(maximumRounds) model/tool rounds."
     case .invalidToolArguments(let function):
       return
         "The remote model could not produce well-formed JSON arguments for \(function) after 2 regeneration attempts."
@@ -86,8 +83,6 @@ public enum RemoteChatError: Error, Equatable, LocalizedError {
 
   var indicatesContextLimit: Bool {
     switch self {
-    case .requestTooLarge:
-      return true
     case .provider(let statusCode, let message):
       guard statusCode == 400 || statusCode == 413 || statusCode == 422 else { return false }
       return Self.messageIndicatesContextLimit(message)
@@ -96,6 +91,33 @@ public enum RemoteChatError: Error, Equatable, LocalizedError {
     default:
       return false
     }
+  }
+
+  /// The context window the provider states in a context-limit error, such as "maximum context
+  /// length is 32768 tokens" or "210000 tokens > 200000 maximum". Nil when it states none.
+  func statedContextWindowTokens(reservedOutputTokens: Int) -> Int? {
+    guard indicatesContextLimit else { return nil }
+    let message: String
+    switch self {
+    case .provider(_, let providerMessage), .providerStream(let providerMessage):
+      message = providerMessage.lowercased()
+    default:
+      return nil
+    }
+    for pattern in [
+      // A number that goes on, as in "128k" or "1.5m", is not a token count.
+      "max(imum)? context (length|window) (is|of) [0-9][0-9,]*(?![0-9a-z]|[.,][0-9])",
+      "> [0-9][0-9,]* maximum",
+    ] {
+      guard let match = message.range(of: pattern, options: .regularExpression),
+        let tokens = Int32(message[match].filter { "0123456789".contains($0) }).map(Int.init),
+        tokens > 0
+      else { continue }
+      // An input limit leaves the reserved output out; the window holds both.
+      let isInputLimit = message[match.upperBound...].hasPrefix(" input tokens")
+      return isInputLimit ? tokens + reservedOutputTokens : tokens
+    }
+    return nil
   }
 
   var isRetryableRequestFailure: Bool {

@@ -57,6 +57,12 @@
 
 "move_to_dot" = "移动到...";
 
+"archive_thread" = "归档对话";
+
+"unarchive_thread" = "取消归档对话";
+
+"show_archived_threads" = "显示已归档的对话";
+
 "delete_thread_dot" = "删除对话...";
 
 "delete_thread" = "删除对话";
@@ -78,6 +84,12 @@
 "clear_directory_browser_data_detail" = "此目录的 Cookie 和其他网站数据将被删除。其对话已登录的网站需要重新登录。";
 
 "clear_bot_browser_data_detail" = "此机器人的 Cookie 和其他网站数据将被删除。其对话已登录的网站需要重新登录。";
+
+"clear_context_cache_dot" = "清除上下文缓存（%@）...";
+
+"clear_context_cache" = "清除上下文缓存";
+
+"clear_context_cache_detail" = "为这些对话保存的模型上下文将被删除。消息会保留，但在较长的对话中，模型需要重新读取对话，下一条消息会花更长时间。被中断的回复将无法继续。";
 
 "clear" = "清除";
 
@@ -2626,8 +2638,7 @@
 "remote_status_compaction_reserve" = "压缩预留：`%@` 令牌";
 "remote_status_output_reserve" = "输出预留：`%@` 令牌";
 "remote_status_active_history" = "当前历史：%@ 条消息";
-"remote_status_current_turn" = "当前轮次：第 %d 轮，共 %d 轮";
-"remote_status_turn_limit" = "轮次上限：%d 轮模型/工具调用";
+"remote_status_current_turn" = "当前轮次：第 %d 轮";
 "remote_status_select_project" = "上下文：选择一个项目以开始会话。";
 "remote_status_account_quota_not_exposed" = "账户配额：此提供商的聊天 API 未提供。";
 "remote_status_openrouter_account" = "OpenRouter 账户";
@@ -2870,7 +2881,7 @@
 "location" = "位置";
 "serve_context_cache_detail" = "延续先前请求的对话会从中断处继续，无需重新读取全部内容。此文件与工作区文件夹中的聊天共用。";
 "limits" = "限制";
-"serve_limits_detail" = "由于模型尚不支持批处理，请求会逐个运行。最多还可有 128 个请求排队，正在进行的聊天始终优先。请求之间不保存任何内容，因此每个请求都要发送完整对话。暂不支持图片。";
+"serve_limits_detail" = "由于模型尚不支持批处理，请求会逐个运行。最多还可有 128 个请求排队，正在进行的聊天始终优先。请求之间不保存任何内容，因此每个请求都要发送完整对话。图片须以 Base64 数据发送给能理解图片的模型。";
 "port_x_is_in_use" = "端口 %@ 正被其他应用使用";
 
 "local_model_not_on_phone" = "此模型不在这台 iPhone 上，而且体积过大，无法在此下载。请选择其他模型。";
@@ -2906,6 +2917,7 @@
 "needs_a_bot_token" = "需要机器人令牌";
 "needs_messages_permission" = "需要“信息”权限";
 "message_yourself_to_start" = "给自己发信息即可开始";
+"messages" = "信息";
 "imessage_detail" = "在“信息”中从这台 Mac 或您的其他设备给自己发信息，即可在 Local Code 打开时使用它的对话。它通过上方的“信息”权限读取该聊天，并在其中回答。发送 /help 查看命令。";
 "telegram_detail" = "给您自己的 Telegram 机器人发消息，即可在 Local Code 打开时使用它的对话。用 @BotFather 创建机器人，在此设置其令牌，然后将配对码发送给机器人。发送 /help 查看命令。";
 "discord_detail" = "给您自己的 Discord 机器人发消息，即可在 Local Code 打开时使用它的对话。在 Discord Developer Portal 中创建带机器人的应用，在此设置机器人的令牌，然后通过私信或提及机器人将配对码发送给它。发送 /help 查看命令。";

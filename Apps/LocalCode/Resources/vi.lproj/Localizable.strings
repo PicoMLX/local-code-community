@@ -52,6 +52,12 @@
 
 "move_to_dot" = "Di chuyển đến...";
 
+"archive_thread" = "Lưu trữ cuộc trò chuyện";
+
+"unarchive_thread" = "Bỏ lưu trữ cuộc trò chuyện";
+
+"show_archived_threads" = "Hiện cuộc trò chuyện đã lưu trữ";
+
 "delete_thread_dot" = "Xóa cuộc trò chuyện...";
 
 "delete_thread" = "Xóa cuộc trò chuyện";
@@ -73,6 +79,12 @@
 "clear_directory_browser_data_detail" = "Cookie và các dữ liệu trang web khác của thư mục này sẽ bị xóa. Những trang mà các cuộc trò chuyện của thư mục đã đăng nhập sẽ cần đăng nhập lại.";
 
 "clear_bot_browser_data_detail" = "Cookie và các dữ liệu trang web khác của bot này sẽ bị xóa. Những trang mà các cuộc trò chuyện của bot đã đăng nhập sẽ cần đăng nhập lại.";
+
+"clear_context_cache_dot" = "Xóa bộ nhớ đệm ngữ cảnh (%@)...";
+
+"clear_context_cache" = "Xóa bộ nhớ đệm ngữ cảnh";
+
+"clear_context_cache_detail" = "Ngữ cảnh mô hình đã lưu của các cuộc trò chuyện này sẽ bị xóa. Tin nhắn vẫn được giữ lại, nhưng tin nhắn tiếp theo trong một cuộc trò chuyện dài sẽ mất nhiều thời gian hơn vì mô hình phải đọc lại. Câu trả lời bị gián đoạn sẽ không thể tiếp tục.";
 
 "clear" = "Xóa";
 
@@ -2923,8 +2935,7 @@
 "remote_status_compaction_reserve" = "Dự trữ cho thu gọn: `%@` token";
 "remote_status_output_reserve" = "Dự trữ cho đầu ra: `%@` token";
 "remote_status_active_history" = "Lịch sử đang dùng: %@ tin nhắn";
-"remote_status_current_turn" = "Lượt hiện tại: vòng %d trong %d";
-"remote_status_turn_limit" = "Giới hạn lượt: %d vòng mô hình/công cụ";
+"remote_status_current_turn" = "Lượt hiện tại: vòng %d";
 "remote_status_select_project" = "Ngữ cảnh: Chọn một dự án để bắt đầu phiên.";
 "remote_status_account_quota_not_exposed" = "Hạn mức tài khoản: API trò chuyện của nhà cung cấp này không cung cấp thông tin.";
 "remote_status_openrouter_account" = "Tài khoản OpenRouter";
@@ -3162,7 +3173,7 @@
 "location" = "Vị trí";
 "serve_context_cache_detail" = "Cuộc trò chuyện tiếp nối yêu cầu trước sẽ tiếp tục từ chỗ đã dừng thay vì đọc lại toàn bộ. Tệp này được dùng chung với các cuộc trò chuyện trong thư mục làm việc.";
 "limits" = "Giới hạn";
-"serve_limits_detail" = "Các yêu cầu chạy lần lượt từng cái vì mô hình chưa hỗ trợ xử lý theo lô. Tối đa 128 yêu cầu khác có thể xếp hàng, và cuộc trò chuyện đang chạy luôn được ưu tiên. Không có gì được lưu giữa các yêu cầu, nên mỗi yêu cầu gửi toàn bộ cuộc trò chuyện. Chưa hỗ trợ hình ảnh.";
+"serve_limits_detail" = "Các yêu cầu chạy lần lượt từng cái vì mô hình chưa hỗ trợ xử lý theo lô. Tối đa 128 yêu cầu khác có thể xếp hàng, và cuộc trò chuyện đang chạy luôn được ưu tiên. Không có gì được lưu giữa các yêu cầu, nên mỗi yêu cầu gửi toàn bộ cuộc trò chuyện. Hình ảnh phải được gửi dưới dạng dữ liệu base64 đến mô hình hiểu được hình ảnh.";
 "port_x_is_in_use" = "Cổng %@ đang được ứng dụng khác sử dụng";
 
 "local_model_not_on_phone" = "Mô hình này không có trên iPhone này và quá lớn để tải xuống tại đây. Hãy chọn mô hình khác.";
@@ -3198,6 +3209,7 @@
 "needs_a_bot_token" = "Cần mã thông báo bot";
 "needs_messages_permission" = "Cần quyền truy cập Tin nhắn";
 "message_yourself_to_start" = "Nhắn cho chính bạn để bắt đầu";
+"messages" = "Tin nhắn";
 "imessage_detail" = "Nhắn cho chính bạn trong Tin nhắn, từ máy Mac này hoặc các thiết bị khác, để làm việc với các cuộc trò chuyện của Local Code khi ứng dụng đang mở. Ứng dụng đọc đoạn chat bằng quyền truy cập Tin nhắn ở trên và trả lời ở đó. Gửi /help để xem các lệnh.";
 "telegram_detail" = "Nhắn cho bot Telegram của riêng bạn để làm việc với các cuộc trò chuyện của Local Code khi ứng dụng đang mở. Tạo bot bằng @BotFather, đặt mã thông báo của bot ở đây và gửi cho bot mã ghép nối. Gửi /help để xem các lệnh.";
 "discord_detail" = "Nhắn cho bot Discord của riêng bạn để làm việc với các cuộc trò chuyện của Local Code khi ứng dụng đang mở. Tạo một ứng dụng có bot trong Discord Developer Portal, đặt mã thông báo của bot ở đây và gửi cho bot mã ghép nối trong tin nhắn trực tiếp hoặc bằng cách nhắc đến bot. Gửi /help để xem các lệnh.";

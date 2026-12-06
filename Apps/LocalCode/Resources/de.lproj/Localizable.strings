@@ -52,6 +52,12 @@
 
 "move_to_dot" = "Verschieben nach...";
 
+"archive_thread" = "Thread archivieren";
+
+"unarchive_thread" = "Archivierung des Threads aufheben";
+
+"show_archived_threads" = "Archivierte Threads anzeigen";
+
 "delete_thread_dot" = "Thread löschen...";
 
 "delete_thread" = "Thread löschen";
@@ -73,6 +79,12 @@
 "clear_directory_browser_data_detail" = "Die Cookies und anderen Websitedaten dieses Verzeichnisses werden gelöscht. Bei Websites, bei denen seine Threads angemeldet waren, ist eine neue Anmeldung nötig.";
 
 "clear_bot_browser_data_detail" = "Die Cookies und anderen Websitedaten dieses Bots werden gelöscht. Bei Websites, bei denen seine Threads angemeldet waren, ist eine neue Anmeldung nötig.";
+
+"clear_context_cache_dot" = "Kontext-Cache löschen (%@)...";
+
+"clear_context_cache" = "Kontext-Cache löschen";
+
+"clear_context_cache_detail" = "Der gespeicherte Modellkontext dieser Threads wird gelöscht. Ihre Nachrichten bleiben erhalten, aber die nächste Nachricht in einem langen Thread dauert länger, weil das Modell ihn erneut liest. Eine unterbrochene Antwort kann nicht fortgesetzt werden.";
 
 "clear" = "Löschen";
 
@@ -2650,8 +2662,7 @@
 "remote_status_compaction_reserve" = "Komprimierungsreserve: `%@` Token";
 "remote_status_output_reserve" = "Ausgabereserve: `%@` Token";
 "remote_status_active_history" = "Aktiver Verlauf: %@ Nachrichten";
-"remote_status_current_turn" = "Aktueller Durchgang: Runde %d von %d";
-"remote_status_turn_limit" = "Durchgangslimit: %d Modell-/Tool-Runden";
+"remote_status_current_turn" = "Aktueller Durchgang: Runde %d";
 "remote_status_select_project" = "Kontext: Wählen Sie ein Projekt aus, um eine Sitzung zu starten.";
 "remote_status_account_quota_not_exposed" = "Kontingent: Wird von der Chat-API dieses Anbieters nicht bereitgestellt.";
 "remote_status_openrouter_account" = "OpenRouter-Konto";
@@ -2894,7 +2905,7 @@
 "location" = "Speicherort";
 "serve_context_cache_detail" = "Eine Unterhaltung, die an eine frühere Anfrage anschließt, macht dort weiter, statt alles neu zu lesen. Diese Datei wird mit den Chats im Arbeitsordner geteilt.";
 "limits" = "Grenzen";
-"serve_limits_detail" = "Anfragen laufen nacheinander, da die Modelle noch nicht bündeln können. Bis zu 128 weitere warten, und ein laufender Chat hat immer Vorrang. Zwischen Anfragen wird nichts gespeichert, daher sendet jede die gesamte Unterhaltung. Bilder werden noch nicht unterstützt.";
+"serve_limits_detail" = "Anfragen laufen nacheinander, da die Modelle noch nicht bündeln können. Bis zu 128 weitere warten, und ein laufender Chat hat immer Vorrang. Zwischen Anfragen wird nichts gespeichert, daher sendet jede die gesamte Unterhaltung. Bilder müssen als Base64-Daten an ein Modell gesendet werden, das sie versteht.";
 "port_x_is_in_use" = "Port %@ wird von einer anderen App verwendet";
 
 "local_model_not_on_phone" = "Dieses Modell ist nicht auf diesem iPhone und zu groß, um es hier herunterzuladen. Wählen Sie ein anderes Modell.";
@@ -2930,6 +2941,7 @@
 "needs_a_bot_token" = "Bot-Token erforderlich";
 "needs_messages_permission" = "Berechtigung für Nachrichten erforderlich";
 "message_yourself_to_start" = "Schreiben Sie sich selbst, um zu beginnen";
+"messages" = "Nachrichten";
 "imessage_detail" = "Schreiben Sie sich selbst in Nachrichten, von diesem Mac oder Ihren anderen Geräten, um mit den Threads von Local Code zu arbeiten, solange es geöffnet ist. Es liest den Chat mit der Berechtigung für Nachrichten oben und antwortet dort. Senden Sie /help für die Befehle.";
 "telegram_detail" = "Schreiben Sie Ihrem eigenen Telegram-Bot, um mit den Threads von Local Code zu arbeiten, solange es geöffnet ist. Erstellen Sie einen Bot mit @BotFather, legen Sie hier sein Token fest und senden Sie dem Bot den Kopplungscode. Senden Sie /help für die Befehle.";
 "discord_detail" = "Schreiben Sie Ihrem eigenen Discord-Bot, um mit den Threads von Local Code zu arbeiten, solange es geöffnet ist. Erstellen Sie im Discord Developer Portal eine Anwendung mit einem Bot, legen Sie hier das Token des Bots fest und senden Sie dem Bot den Kopplungscode in einer Direktnachricht oder indem Sie ihn erwähnen. Senden Sie /help für die Befehle.";

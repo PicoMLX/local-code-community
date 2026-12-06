@@ -1229,13 +1229,34 @@ final class CLIParityTests: XCTestCase {
     XCTAssertTrue(try invoke("datetime", #"{"timezone":"UTC"}"#).contains("T"))
     XCTAssertTrue(try invoke("check_smt", #"{"code":"(assert false)"}"#).contains("unsat"))
     _ = try invoke(
-      "memory", #"{"target":"memory","action":"append","content":"CLI memory marker"}"#)
+      "memory", #"{"target":"memory","action":"append","text":"CLI memory marker"}"#)
     XCTAssertTrue(try invoke("memory", #"{"target":"memory"}"#).contains("CLI memory marker"))
     _ = try invoke(
       "memory",
-      #"{"target":"memory","action":"replace","old_text":"CLI memory marker","content":"CLI updated marker"}"#
+      #"{"target":"memory","action":"replace","old_text":"CLI memory marker","text":"CLI updated marker"}"#
     )
     XCTAssertTrue(try invoke("memory", #"{"target":"memory"}"#).contains("CLI updated marker"))
+    _ = try invoke(
+      "memory",
+      #"{"target":"memory","action":"append","text":"CLI topic note","detail":"Body line 1\nBody line 2"}"#
+    )
+    XCTAssertTrue(
+      try invoke("memory", #"{"target":"memory"}"#).contains(
+        "[CLI topic note](.localc/memory/cli-topic-note.md)"))
+    XCTAssertTrue(
+      try invoke("read", #"{"path":".localc/memory/cli-topic-note.md"}"#).contains("Body line 1"))
+    _ = try invoke(
+      "edit",
+      #"{"path":".localc/memory/cli-topic-note.md","old":"Body line 2","new":"Body line 2 edited"}"#
+    )
+    XCTAssertTrue(
+      try invoke("read", #"{"path":".localc/memory/cli-topic-note.md"}"#).contains(
+        "Body line 2 edited"))
+    _ = try invoke(
+      "memory",
+      #"{"target":"memory","action":"remove","old_text":"[CLI topic note](.localc/memory/cli-topic-note.md)"}"#
+    )
+    XCTAssertFalse(try invoke("memory", #"{"target":"memory"}"#).contains("cli-topic-note.md"))
     _ = try invoke(
       "memory", #"{"target":"memory","action":"remove","old_text":"CLI updated marker"}"#)
     XCTAssertFalse(try invoke("memory", #"{"target":"memory"}"#).contains("CLI updated marker"))
@@ -1402,7 +1423,7 @@ final class CLIParityTests: XCTestCase {
     ]
     for arguments in [
       ["--context-window-tokens", "4095"], ["--maximum-output-tokens", "0"],
-      ["--maximum-rounds", "0"], ["--compaction-threshold", "nan"],
+      ["--compaction-threshold", "nan"],
       ["--compaction-threshold", "0.95"], ["--compaction-target", "0.9"],
     ] {
       XCTAssertThrowsError(try LocalCodeCLI.parseAsRoot(remote + arguments))

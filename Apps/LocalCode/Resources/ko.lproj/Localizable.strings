@@ -52,6 +52,12 @@
 
 "move_to_dot" = "다음으로 이동...";
 
+"archive_thread" = "대화 보관";
+
+"unarchive_thread" = "대화 보관 해제";
+
+"show_archived_threads" = "보관된 대화 표시";
+
 "delete_thread_dot" = "대화 삭제...";
 
 "delete_thread" = "대화 삭제";
@@ -73,6 +79,12 @@
 "clear_directory_browser_data_detail" = "이 디렉터리의 쿠키와 기타 웹사이트 데이터가 삭제됩니다. 해당 대화에서 로그인했던 사이트에는 다시 로그인해야 합니다.";
 
 "clear_bot_browser_data_detail" = "이 봇의 쿠키와 기타 웹사이트 데이터가 삭제됩니다. 해당 대화에서 로그인했던 사이트에는 다시 로그인해야 합니다.";
+
+"clear_context_cache_dot" = "컨텍스트 캐시 지우기(%@)...";
+
+"clear_context_cache" = "컨텍스트 캐시 지우기";
+
+"clear_context_cache_detail" = "이 대화들에 저장된 모델 컨텍스트가 삭제됩니다. 메시지는 유지되지만, 긴 대화에서는 모델이 대화를 다시 읽느라 다음 메시지에 시간이 더 걸립니다. 중단된 답장은 재개할 수 없습니다.";
 
 "clear" = "지우기";
 
@@ -2651,8 +2663,7 @@
 "remote_status_compaction_reserve" = "압축 예약: `%@` 토큰";
 "remote_status_output_reserve" = "출력 예약: `%@` 토큰";
 "remote_status_active_history" = "활성 기록: 메시지 %@개";
-"remote_status_current_turn" = "현재 턴: %d / %d 라운드";
-"remote_status_turn_limit" = "턴 한도: 모델/도구 %d 라운드";
+"remote_status_current_turn" = "현재 턴: %d 라운드";
 "remote_status_select_project" = "컨텍스트: 프로젝트를 선택하여 세션을 시작하세요.";
 "remote_status_account_quota_not_exposed" = "계정 할당량: 이 제공업체의 채팅 API에서 제공하지 않습니다.";
 "remote_status_openrouter_account" = "OpenRouter 계정";
@@ -2895,7 +2906,7 @@
 "location" = "위치";
 "serve_context_cache_detail" = "이전 요청에 이어지는 대화는 전체를 다시 읽지 않고 중단한 곳부터 계속합니다. 이 파일은 작업 공간 폴더의 채팅과 공유됩니다.";
 "limits" = "제한";
-"serve_limits_detail" = "모델이 아직 일괄 처리를 지원하지 않아 요청은 한 번에 하나씩 실행됩니다. 최대 128개가 더 대기할 수 있으며, 실행 중인 채팅이 항상 먼저 처리됩니다. 요청 사이에는 아무것도 저장되지 않으므로 요청마다 전체 대화를 보냅니다. 이미지는 아직 지원되지 않습니다.";
+"serve_limits_detail" = "모델이 아직 일괄 처리를 지원하지 않아 요청은 한 번에 하나씩 실행됩니다. 최대 128개가 더 대기할 수 있으며, 실행 중인 채팅이 항상 먼저 처리됩니다. 요청 사이에는 아무것도 저장되지 않으므로 요청마다 전체 대화를 보냅니다. 이미지는 이미지를 이해하는 모델에 Base64 데이터로 보내야 합니다.";
 "port_x_is_in_use" = "다른 앱이 포트 %@을(를) 사용 중입니다";
 
 "local_model_not_on_phone" = "이 모델은 이 iPhone에 없으며, 너무 커서 여기에서 다운로드할 수 없습니다. 다른 모델을 선택하세요.";
@@ -2931,6 +2942,7 @@
 "needs_a_bot_token" = "봇 토큰 필요";
 "needs_messages_permission" = "메시지 권한 필요";
 "message_yourself_to_start" = "시작하려면 자신에게 메시지 보내기";
+"messages" = "메시지";
 "imessage_detail" = "이 Mac이나 다른 기기에서 메시지로 자신에게 보내면 Local Code가 열려 있는 동안 그 스레드로 작업할 수 있습니다. 위의 메시지 권한으로 대화를 읽고 같은 대화에서 답합니다. /help를 보내 명령을 확인하세요.";
 "telegram_detail" = "내 Telegram 봇에게 메시지를 보내면 Local Code가 열려 있는 동안 그 스레드로 작업할 수 있습니다. @BotFather로 봇을 만들고 여기에서 토큰을 설정한 다음 봇에게 페어링 코드를 보내세요. /help를 보내 명령을 확인하세요.";
 "discord_detail" = "내 Discord 봇에게 메시지를 보내면 Local Code가 열려 있는 동안 그 스레드로 작업할 수 있습니다. Discord Developer Portal에서 봇이 있는 애플리케이션을 만들고 여기에서 봇의 토큰을 설정한 다음 다이렉트 메시지나 멘션으로 봇에게 페어링 코드를 보내세요. /help를 보내 명령을 확인하세요.";
