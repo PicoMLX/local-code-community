@@ -1772,15 +1772,20 @@ _DEEPSEEK_NATIVE_SRCS = [
     "Sources/Agent/DeepSeekTextGenerator.swift",
     "Sources/Agent/TextGenerator.swift",
     "Sources/Models/ContextCache.swift",
+    "Sources/Models/ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4ContextCache.swift",
+    "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4TextGenerator.swift",
     "Sources/Models/DeepSeek4_1ContextCache.swift",
+    "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4_1EngramCache.swift",
     "Sources/Models/DeepSeek4_1Image.swift",
     "Sources/Models/DeepSeek4_1TextGenerator.swift",
     "Sources/Models/GLM5_3ContextCache.swift",
+    "Sources/Models/GLM5_3ContextCacheEvictionManager.swift",
     "Sources/Models/GLM5_3Image.swift",
     "Sources/Models/GLM5_3TextGenerator.swift",
+    ":context_cache_schema",
 ]
 
 _DEEPSEEK_NATIVE_DEPS = [
@@ -1790,6 +1795,7 @@ _DEEPSEEK_NATIVE_DEPS = [
     "//Libraries/SwiftDiffusion",
     "//Libraries/SwiftLLM",
     "//Libraries/Tokenizer",
+    "@dflat//:SQLiteDflat",
     "@s4nnc//nnc",
 ]
 
