@@ -98,7 +98,9 @@ structural compaction no longer leaves enough working room.
 language model, covering current progress, key decisions, constraints and user
 preferences, remaining work, and critical data or references needed to
 continue. The summary preserves task state rather than attempting to reproduce
-the old conversation verbatim.
+the old conversation verbatim. The prompt tells the model to stop working on
+the task, record only what is known, and note anything unresolved as open,
+because a model cut off mid-task otherwise goes on solving it.
 
 After generating the handoff, the agent retains a bounded window of the most
 recent conversation in exact token form instead of replacing the entire
@@ -125,9 +127,11 @@ request arrives and the existing prefix is already above the checkpoint
 threshold, the agent holds that request aside, checkpoints the existing
 conversation first, and then processes the original request against the
 rebuilt prefix. If checkpointing interrupted an unfinished generation or tool
-loop, it issues the fixed prompt "Continue the unfinished task." If the
-completed response only needed to compact context for the next request, the
-checkpoint ends after the bridge and returns the already completed response.
+loop, it issues a fixed prompt to continue the unfinished task, which says that
+any tool call in the last message did not run, because the bridge's calls are
+not executed. If the completed response only needed to compact context for the
+next request, the checkpoint ends after the bridge and returns the already
+completed response.
 
 Checkpoint construction is all-or-nothing with respect to continuation state.
 Before starting the handoff, the agent keeps the pre-checkpoint prefix. If
@@ -237,8 +241,9 @@ threshold. Runtime token estimates remain session state.
 Before summarizing, it bounds oversized tool results, retains a recent tail,
 and reduces older thinking and completed tool exchanges. These request-time
 reductions do not rewrite Project History. If they are insufficient, the
-selected model receives a separate tool-free checkpoint request; invalid or
-insufficiently smaller checkpoints are rejected.
+selected model receives a separate tool-free checkpoint request, whose prompt
+likewise tells it to record only what is known; invalid or insufficiently
+smaller checkpoints are rejected.
 
 `RemoteChatSession` writes an incremental `log_plaintext` entry when the prior
 transcript remains intact and a complete entry otherwise. Complete entries set

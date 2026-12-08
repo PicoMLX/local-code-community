@@ -79,7 +79,6 @@ public struct Inkling2MiniTextGenerator {
   private static let thinkingContentToken: Int32 = 200_008
   // <|content_model_end_sampling|> ends the model's turn.
   private static let eosTokenIds = Set<Int32>([200_006, 199_999])
-  private static let maximumContextLength = 1_024 * 1_024
   private static let recentStatisticsLimit = 3
   /// Inkling 2 Mini shares Inkling 2 Mini's tokenizer and special tokens.
   public static var unsafeTokenizer: TiktokenTokenizer {
@@ -120,6 +119,7 @@ public struct Inkling2MiniTextGenerator {
   private final class Storage {
     // Serialize reset with decoding across every value copy of the generator.
     var lock = os_unfair_lock()
+    private let filePath: String
     private let configuration: Inkling2MiniConfiguration
     private let drafterFile: String?
     /// A load with the DSpark drafter, settled when the decoder builds: every call also outputs the
@@ -136,7 +136,12 @@ public struct Inkling2MiniTextGenerator {
     {
       if let cachedDecoder { return cachedDecoder }
       isDrafting = drafterFile.map { FileManager.default.fileExists(atPath: $0) } ?? false
-      let configuration = self.configuration
+      var configuration = self.configuration
+      // Read when the decoder builds, as the store may download after the generator is made.
+      if let size = Inkling2MiniExpertStoredIntermediateSize(checkpoint: filePath) {
+        configuration.expertStoredIntermediateSize = size
+      }
+      let decoderConfiguration = configuration
       let featureLayers =
         isDrafting ? Inkling2SmallDSparkConfiguration.inkling2Mini.targetLayers : []
       let decoder = ModelBuilder {
@@ -147,7 +152,7 @@ public struct Inkling2MiniTextGenerator {
           Float16.self, tokenLength: shape.count, cachedTokenLength: shape.cached,
           cachedSlidingTokenLength: shape.sliding, logitTokenLength: shape.logits,
           draftFeatureLayers: featureLayers, convolutionCheckpoints: shape.logits - 1,
-          convolutionOffset: shape.convolutionOffset, configuration: configuration)
+          convolutionOffset: shape.convolutionOffset, configuration: decoderConfiguration)
       }
       decoder.maxConcurrency = .limit(4)
       cachedDecoder = decoder
@@ -203,7 +208,8 @@ public struct Inkling2MiniTextGenerator {
       drafterIsLoaded = false
     }
 
-    init(configuration: Inkling2MiniConfiguration, drafterFile: String?) {
+    init(filePath: String, configuration: Inkling2MiniConfiguration, drafterFile: String?) {
+      self.filePath = filePath
       self.configuration = configuration
       self.drafterFile = drafterFile
     }
@@ -260,11 +266,12 @@ public struct Inkling2MiniTextGenerator {
       // verify streams more experts than its drafts save.
       weightsStreamingWatermarkBytes = 1
       self.chunkedPrefillMaxLength = min(chunkedPrefillMaxLength, 1_024)
-      storage = Storage(configuration: configuration, drafterFile: nil)
+      storage = Storage(filePath: filePath, configuration: configuration, drafterFile: nil)
     } else {
       weightsStreamingWatermarkBytes = nil
       self.chunkedPrefillMaxLength = chunkedPrefillMaxLength
-      storage = Storage(configuration: configuration, drafterFile: drafterFile)
+      storage = Storage(
+        filePath: filePath, configuration: configuration, drafterFile: drafterFile)
     }
     self.configuration = configuration
   }
@@ -277,10 +284,10 @@ extension Inkling2MiniTextGenerator {
     ProcessInfo.processInfo.physicalMemory < 32 * 1_024 * 1_024 * 1_024
 
   /// The decode pool slots the experts stream with: the 2.3 GiB plan on an iPhone, a Mac with less
-  /// than 16 GiB of memory and an iPad with 8 GiB or less, the 3 GiB plan on any other device with
-  /// less than 24 GiB (a 12 GiB iPad among them), and the 6 GiB plan from 24 GiB. A weights-streaming
-  /// tier doesn't change the plan. A device with 32 GiB or more streams only at a tier smaller than
-  /// the store.
+  /// than 16 GiB of memory and an iPad with 8 GiB or less, the 3 GiB plan on a 12 GiB iPad, the
+  /// 4.5 GiB plan on any other device with less than 24 GiB (a 16 or 18 GiB Mac and a 16 GiB iPad),
+  /// and the 6 GiB plan from 24 GiB. A weights-streaming tier doesn't change the plan. A device with
+  /// 32 GiB or more streams only at a tier smaller than the store.
   static let streamingExpertResidentSlots: [Int] = {
     let gibibyte: UInt64 = 1_024 * 1_024 * 1_024
     let physicalMemory = ProcessInfo.processInfo.physicalMemory
@@ -292,10 +299,11 @@ extension Inkling2MiniTextGenerator {
     #else
       let isMac = ProcessInfo.processInfo.isMacCatalystApp
     #endif
-    if physicalMemory < 15 * gibibyte, isMac || physicalMemory < 11 * gibibyte {
-      return expertResidentSlotsAt2_3GiB
+    if physicalMemory < 15 * gibibyte {
+      return isMac || physicalMemory < 11 * gibibyte
+        ? expertResidentSlotsAt2_3GiB : expertResidentSlotsAt3GiB
     }
-    return physicalMemory < 24 * gibibyte ? expertResidentSlotsAt3GiB : expertResidentSlotsAt6GiB
+    return physicalMemory < 24 * gibibyte ? expertResidentSlotsAt4_5GiB : expertResidentSlotsAt6GiB
   }()
 
   /// 64K tokens where the experts stream, whose caches take 2.4 GB of the memory left; 256K
@@ -304,26 +312,39 @@ extension Inkling2MiniTextGenerator {
     isWeightsStreamingPreferred ? 64 * 1_024 : 256 * 1_024
   }
 
-  // Decode pool slots per layer, fitted for 3-bit S (inkling_2_mini_i3x.ckpt) to fill 3 GiB with its
-  // 1.50 GiB of resident weights, allocated to read the fewest bytes per decoded token (373 MiB) on
-  // routing traces of the ds4 calibration corpus (benchmark-results/inkling2-mini-streaming-20261121).
-  // A looped layer's three passes share its pool. 4-bit S, with larger experts and an FP16
-  // embedding, holds 3.82 GiB at the same slots.
+  /// 64K with less than 24 GiB of memory, so the caches stay in the memory left for them; 256K
+  /// otherwise, where 8 full-attention layer applications and the drafter's global layer keep
+  /// 36 KiB a token, 9 GiB in all.
+  public static let maximumContextLength =
+    ProcessInfo.processInfo.physicalMemory < 24 * 1_024 * 1_024 * 1_024 ? 64 * 1_024 : 256 * 1_024
+
+  // Decode pool slots per layer, fitted for 2-bit S (inkling_2_mini_i2x.ckpt) to fill 3 GiB with its
+  // 1.29 GiB of resident weights, allocated to read the fewest bytes per decoded token (211 MiB) on
+  // routing traces of the ds4 calibration corpus
+  // (benchmark-results/inkling2-mini-i2x-streaming-20261130). A looped layer's three passes share its
+  // pool. The other stores' experts are larger: 3-bit S holds 3.60 GiB and 4-bit S, with an FP16
+  // embedding, 4.56 GiB at the same slots.
   static let expertResidentSlotsAt3GiB = [
-    11, 11, 11, 8, 8, 8, 31, 31, 26, 26, 31, 31, 26, 25, 26, 26, 23, 31, 13, 11, 11, 12, 11, 12,
+    15, 15, 14, 11, 10, 11, 46, 41, 35, 35, 39, 37, 38, 35, 34, 36, 35, 41, 16, 16, 17, 17, 18, 24,
   ]
 
-  // The same fit at 2.3 GiB: a 0.80 GiB pool, 577 MiB a decoded token; 4-bit S holds 2.93 GiB.
-  // A layer takes at least 8 slots, the experts a token routes to (with fewer, its decode calls
-  // stage them), so 3-bit S needs at least 2.16 GiB. Below 2.3 GiB each byte given up costs more
-  // reads: 2.5 GiB reads 495 MiB a token, 2.16 GiB 683.
+  // The same fit at 2.3 GiB: a 1.01 GiB pool, 333 MiB a decoded token; 3-bit S holds 2.73 GiB and
+  // 4-bit S 3.48 GiB. A layer takes at least 8 slots, the experts a token routes to (with fewer, its
+  // decode calls stage them), so 2-bit S needs at least 1.78 GiB.
   static let expertResidentSlotsAt2_3GiB = [
-    8, 8, 8, 8, 8, 8, 10, 11, 11, 11, 11, 11, 11, 11, 13, 12, 12, 19, 8, 8, 8, 8, 8, 8,
+    9, 9, 8, 8, 8, 8, 21, 22, 22, 21, 22, 22, 21, 21, 22, 22, 21, 31, 11, 9, 9, 10, 10, 9,
   ]
 
-  // The same fit at 6 GiB: a 4.50 GiB pool, 95 MiB a decoded token; 4-bit S holds 7.54 GiB.
+  // The same fit at 4.5 GiB: a 3.21 GiB pool, 87 MiB a decoded token; 3-bit S holds 5.56 GiB and
+  // 4-bit S 7.00 GiB.
+  static let expertResidentSlotsAt4_5GiB = [
+    45, 37, 41, 52, 42, 46, 76, 68, 60, 60, 60, 60, 68, 60, 56, 60, 56, 60, 27, 32, 36, 35, 38, 48,
+  ]
+
+  // The same fit at 6 GiB: a 4.71 GiB pool, 32 MiB a decoded token; 3-bit S holds 7.56 GiB and 4-bit
+  // S 9.48 GiB.
   static let expertResidentSlotsAt6GiB = [
-    52, 45, 52, 56, 52, 56, 80, 72, 64, 64, 68, 64, 68, 68, 60, 64, 60, 64, 30, 36, 40, 41, 44, 52,
+    80, 72, 80, 88, 76, 80, 100, 92, 80, 80, 84, 80, 88, 88, 80, 80, 72, 80, 42, 52, 56, 60, 60, 68,
   ]
 }
 
@@ -350,6 +371,82 @@ extension Inkling2MiniTextGenerator {
       return wasPending
     }
   }
+
+  /// Pauses the prefill and decode loops while the app is in the background. iOS suspends the app
+  /// soon after its scene's didEnterBackground returns, and what it left on the GPU goes on alone.
+  /// A streaming layer's work there waits for experts that only the app can read, so the GPU
+  /// hangs. Until didEnterBackground returns the GPU stays available, so it returns once the loops
+  /// have nothing left there.
+  enum BackgroundPause {
+    private static var lock = os_unfair_lock()
+    private static var isInBackground = false
+    private static var isTerminating = false
+    /// Entered while the app is in the background.
+    private static let background = DispatchGroup()
+    /// Entered by each loop that may have work on the GPU.
+    private static let running = DispatchGroup()
+
+    /// Called on the main thread as the scene enters the background. Blocks until the loops pause,
+    /// within a decode step or a prompt chunk.
+    static func enterBackground() {
+      // A Mac app keeps running, and keeps the GPU, in the background.
+      #if !targetEnvironment(macCatalyst)
+        os_unfair_lock_lock(&lock)
+        let didEnter = !isInBackground && !isTerminating
+        if didEnter {
+          isInBackground = true
+          background.enter()
+        }
+        os_unfair_lock_unlock(&lock)
+        if didEnter { running.wait() }
+      #endif
+    }
+
+    static func enterForeground() {
+      os_unfair_lock_lock(&lock)
+      defer { os_unfair_lock_unlock(&lock) }
+      guard isInBackground else { return }
+      isInBackground = false
+      background.leave()
+    }
+
+    /// Called on the main thread as the app terminates. A loop paused in the background would
+    /// wait for a foreground that does not come, so it goes on, and no loop pauses after it.
+    static func terminate() {
+      os_unfair_lock_lock(&lock)
+      isTerminating = true
+      os_unfair_lock_unlock(&lock)
+      enterForeground()
+    }
+
+    /// Starts a loop, in the foreground.
+    static func begin() {
+      while true {
+        os_unfair_lock_lock(&lock)
+        let isStarted = !isInBackground
+        if isStarted { running.enter() }
+        os_unfair_lock_unlock(&lock)
+        if isStarted { return }
+        background.wait()
+      }
+    }
+
+    /// Between two steps of a loop: in the background, finishes what is on the GPU and waits for
+    /// the foreground.
+    static func pauseWhenBackground(graph: DynamicGraph) {
+      os_unfair_lock_lock(&lock)
+      let isPausing = isInBackground
+      os_unfair_lock_unlock(&lock)
+      guard isPausing else { return }
+      end(graph: graph)
+      begin()
+    }
+
+    static func end(graph: DynamicGraph) {
+      graph.joined()
+      running.leave()
+    }
+  }
 }
 
 extension Inkling2MiniTextGenerator: TextGenerator {
@@ -363,13 +460,21 @@ extension Inkling2MiniTextGenerator {
 
   public var filePaths: [String] { [filePath] + [drafterFile].compactMap { $0 } }
 
-  /// While the experts stream at the device's plan, what 4-bit S holds there, rounded up: 4 GiB at
-  /// the 2.3 GiB and 3 GiB plans (2.93 GiB and 3.82 GiB), 8 GiB at the 6 GiB plan (7.54 GiB).
-  /// Otherwise the store's size, and the drafter's when it is downloaded.
+  /// While the experts stream at the device's plan, what 2-bit S holds there, rounded up: 3 GiB at
+  /// the 2.3 GiB and 3 GiB plans, 5 GiB at the 4.5 GiB plan, 6 GiB at the 6 GiB plan. Otherwise the
+  /// store's size, and the drafter's when it is downloaded.
   public var residentWeightsSize: UInt64 {
     guard weightsStreamingWatermarkBytes == nil else {
-      return (configuration.expertResidentSlots == Self.expertResidentSlotsAt6GiB ? 8 : 4) * 1_024
-        * 1_024 * 1_024
+      let gibibytes: UInt64
+      switch configuration.expertResidentSlots {
+      case Self.expertResidentSlotsAt6GiB:
+        gibibytes = 6
+      case Self.expertResidentSlotsAt4_5GiB:
+        gibibytes = 5
+      default:
+        gibibytes = 3
+      }
+      return gibibytes * 1_024 * 1_024 * 1_024
     }
     return [filePath, drafterFile].compactMap { $0 }.reduce(0) {
       $0
@@ -801,6 +906,10 @@ extension Inkling2MiniTextGenerator {
       compileDraftHeadroom()
     }
 
+    // Only the prefill and decode loops run the streaming layers, so the app waits for them, and
+    // nothing else, before it goes to the background. Without streaming layers, the GPU waits for
+    // nothing and the loops go on from where the app was suspended.
+    let isStreaming = (0..<configuration.layers).contains(where: configuration.isStreamingLayer)
     var thinkingPhase = Inkling2SmallTextGenerator.ThinkingPhase(
       budget: thinkingBudget, contextTokens: contextTokens)
     let endThinkingTokenCPU = graph.variable(
@@ -864,143 +973,150 @@ extension Inkling2MiniTextGenerator {
     let initialPrefillDurationSoFar =
       recentInteractionStatistics[interactionStatisticsIndex].prefillDurationSoFar
     let prefillStartTime = CACurrentMediaTime()
-    while prefillChunkStart < tokenLength {
-      // Each chunk drains what it autoreleases too.
-      autoreleasepool {
-        if MemoryWarning.take() { graph.garbageCollect() }
-        let start = prefillChunkStart
-        let position = tokenOffset + start
-        // A chunk never crosses a checkpoint.
-        let nextCheckpoint = (position / checkpointStride + 1) * checkpointStride
-        var end =
-          position + min(chunkedPrefillMaxLength, tokenLength - start, nextCheckpoint - position)
-        encodeImages(overlapping: position..<end)
-        // A chunk holds at most one image, with text rows before and after it, the order
-        // Inkling2MiniCausalLM takes, so it ends where the next image starts. Unavailable images
-        // stay text rows.
-        let images = embedSpans.filter {
-          Int($0.start) < end && Int($0.end) > position && encodedImages[$0.digest] != nil
-        }.sorted { $0.start < $1.start }
-        if images.count > 1 { end = Int(images[1].start) }
-        if embedSpans.contains(where: {
-          Int($0.start) < end && Int($0.end) > position && unavailableImages.contains($0.digest)
-        }) {
-          kvCache.hasPaddedImages = true
-        }
-        var textEnd = end
-        var postStart = end
-        var injected = emptyInjected
-        if let span = images.first, let embeddings = encodedImages[span.digest] {
-          textEnd = max(position, Int(span.start))
-          postStart = min(end, Int(span.end))
-          injected = embeddings.reshaped(
-            .WC(postStart - textEnd, configuration.hiddenSize),
-            offset: [textEnd - Int(span.start), 0], strides: [configuration.hiddenSize, 1]
-          ).copied()
-        }
-        if images.isEmpty && shouldCompilePrefillHeadroom {
-          graph.joined()
-          compilePrefillHeadroom(cacheCapacity: cacheCapacity)
-          shouldCompilePrefillHeadroom = false
-        }
-        let length = end - position
-        makeRoom(for: length)
-        let flags = DynamicGraph.flags
-        if length < chunkedPrefillMaxLength {
-          DynamicGraph.flags.insert(.disableMFAGEMMSpecializingM)
-        }
-        let textTokens =
-          textEnd > position
-          ? tokens.reshaped(
-            format: .NHWC, shape: [textEnd - position], offset: [start], strides: [1]
-          ).copied() : emptyTokens
-        let postTokens =
-          postStart < end
-          ? tokens.reshaped(
-            format: .NHWC, shape: [end - postStart], offset: [postStart - tokenOffset],
-            strides: [1]
-          ).copied() : emptyTokens
-        let prefillOutputs = decoder(
-          (
-            cached: position, sliding: kvCache.slidingTokenLength, count: length, logits: 1,
-            convolutionOffset: kvCache.convolutionOffset
-          ),
-          inputs: textTokens,
-          modelInputs(
-            injected: injected, postTokens: postTokens, cachedTokenLength: position,
-            tokenLength: length,
-            logScale: logScale(cachedTokenLength: position, tokenLength: length)))
-        DynamicGraph.flags = flags
-        if !images.isEmpty {
-          shouldCompilePrefillHeadroom = true
-        }
-        advance(by: length)
-        saveCheckpoint()
-        if isDrafting {
-          // The drafter's target features of the chunk's rows come last.
-          let features = prefillOutputs[prefillOutputs.count - 1].as(of: Float16.self)
-          writeDraftContext(features: features, rows: length, firstPosition: position)
-          if start + length == tokenLength {
-            // The first draft rewrites the last position from its target features.
-            let width = features.shape[1]
-            kvCache.draftMainFeatures = features.reshaped(
-              .WC(1, width), offset: [length - 1, 0], strides: [width, 1]
+    do {
+      if isStreaming { BackgroundPause.begin() }
+      defer { if isStreaming { BackgroundPause.end(graph: graph) } }
+      while prefillChunkStart < tokenLength {
+        // Each chunk drains what it autoreleases too.
+        autoreleasepool {
+          if MemoryWarning.take() { graph.garbageCollect() }
+          let start = prefillChunkStart
+          let position = tokenOffset + start
+          // A chunk never crosses a checkpoint.
+          let nextCheckpoint = (position / checkpointStride + 1) * checkpointStride
+          var end =
+            position + min(chunkedPrefillMaxLength, tokenLength - start, nextCheckpoint - position)
+          encodeImages(overlapping: position..<end)
+          // A chunk holds at most one image, with text rows before and after it, the order
+          // Inkling2MiniCausalLM takes, so it ends where the next image starts. Unavailable images
+          // stay text rows.
+          let images = embedSpans.filter {
+            Int($0.start) < end && Int($0.end) > position && encodedImages[$0.digest] != nil
+          }.sorted { $0.start < $1.start }
+          if images.count > 1 { end = Int(images[1].start) }
+          if embedSpans.contains(where: {
+            Int($0.start) < end && Int($0.end) > position && unavailableImages.contains($0.digest)
+          }) {
+            kvCache.hasPaddedImages = true
+          }
+          var textEnd = end
+          var postStart = end
+          var injected = emptyInjected
+          if let span = images.first, let embeddings = encodedImages[span.digest] {
+            textEnd = max(position, Int(span.start))
+            postStart = min(end, Int(span.end))
+            injected = embeddings.reshaped(
+              .WC(postStart - textEnd, configuration.hiddenSize),
+              offset: [textEnd - Int(span.start), 0], strides: [configuration.hiddenSize, 1]
             ).copied()
-            kvCache.draftMainKept = 1
-            kvCache.draftMainStart = position + length - 1
           }
-        }
-        if start + length == tokenLength {
-          if thinkingPhase.shouldEndThinking {
-            prefillTokenCPU = endThinkingTokenCPU
-          } else {
-            // The last chunk's logits pick the first generated token, under the sampling mode of the
-            // phase that has read every token before it.
-            let logits = prefillOutputs[0].as(of: Float16.self)
-            if thinkingPhase.excludesThinking {
-              let exclusion =
-                thinkingExclusion
-                ?? graph.variable(
-                  Tensor<Float16>([-Float16.infinity], kind: .CPU, format: .NHWC, shape: [1, 1])
-                    .toGPU(0))
-              thinkingExclusion = exclusion
-              let token = Int(Self.thinkingContentToken)
-              var excluded = logits
-              excluded[0..<1, token..<(token + 1)] = exclusion
-            }
-            if let sampling = Self.sampling(phase: thinkingPhase, deterministic: deterministic) {
-              logits.fill(
-                -Float.infinity, if: logits < (logits.reduced(.max, axis: [1]) - sampling.window))
-              prefillTokenCPU = Functional.gumbelArgmax(
-                logits, axis: 1, scale: sampling.temperature
-              ).reshaped(format: .NHWC, shape: [1]).toCPU()
-            } else {
-              prefillTokenCPU = Functional.argmax(logits, axis: 1).reshaped(
-                format: .NHWC, shape: [1]
-              ).toCPU()
-            }
-          }
-          if shouldCompilePrefillHeadroom {
+          if images.isEmpty && shouldCompilePrefillHeadroom {
             graph.joined()
             compilePrefillHeadroom(cacheCapacity: cacheCapacity)
             shouldCompilePrefillHeadroom = false
           }
+          let length = end - position
+          makeRoom(for: length)
+          // Right before the chunk goes to the GPU, so the work ahead of it, such as an image's
+          // encoding, does not add a whole chunk to the wait as the app goes to the background.
+          if isStreaming { BackgroundPause.pauseWhenBackground(graph: graph) }
+          let flags = DynamicGraph.flags
+          if length < chunkedPrefillMaxLength {
+            DynamicGraph.flags.insert(.disableMFAGEMMSpecializingM)
+          }
+          let textTokens =
+            textEnd > position
+            ? tokens.reshaped(
+              format: .NHWC, shape: [textEnd - position], offset: [start], strides: [1]
+            ).copied() : emptyTokens
+          let postTokens =
+            postStart < end
+            ? tokens.reshaped(
+              format: .NHWC, shape: [end - postStart], offset: [postStart - tokenOffset],
+              strides: [1]
+            ).copied() : emptyTokens
+          let prefillOutputs = decoder(
+            (
+              cached: position, sliding: kvCache.slidingTokenLength, count: length, logits: 1,
+              convolutionOffset: kvCache.convolutionOffset
+            ),
+            inputs: textTokens,
+            modelInputs(
+              injected: injected, postTokens: postTokens, cachedTokenLength: position,
+              tokenLength: length,
+              logScale: logScale(cachedTokenLength: position, tokenLength: length)))
+          DynamicGraph.flags = flags
+          if !images.isEmpty {
+            shouldCompilePrefillHeadroom = true
+          }
+          advance(by: length)
+          saveCheckpoint()
+          if isDrafting {
+            // The drafter's target features of the chunk's rows come last.
+            let features = prefillOutputs[prefillOutputs.count - 1].as(of: Float16.self)
+            writeDraftContext(features: features, rows: length, firstPosition: position)
+            if start + length == tokenLength {
+              // The first draft rewrites the last position from its target features.
+              let width = features.shape[1]
+              kvCache.draftMainFeatures = features.reshaped(
+                .WC(1, width), offset: [length - 1, 0], strides: [width, 1]
+              ).copied()
+              kvCache.draftMainKept = 1
+              kvCache.draftMainStart = position + length - 1
+            }
+          }
+          if start + length == tokenLength {
+            if thinkingPhase.shouldEndThinking {
+              prefillTokenCPU = endThinkingTokenCPU
+            } else {
+              // The last chunk's logits pick the first generated token, under the sampling mode of
+              // the phase that has read every token before it.
+              let logits = prefillOutputs[0].as(of: Float16.self)
+              if thinkingPhase.excludesThinking {
+                let exclusion =
+                  thinkingExclusion
+                  ?? graph.variable(
+                    Tensor<Float16>([-Float16.infinity], kind: .CPU, format: .NHWC, shape: [1, 1])
+                      .toGPU(0))
+                thinkingExclusion = exclusion
+                let token = Int(Self.thinkingContentToken)
+                var excluded = logits
+                excluded[0..<1, token..<(token + 1)] = exclusion
+              }
+              if let sampling = Self.sampling(phase: thinkingPhase, deterministic: deterministic) {
+                logits.fill(
+                  -Float.infinity, if: logits < (logits.reduced(.max, axis: [1]) - sampling.window))
+                prefillTokenCPU = Functional.gumbelArgmax(
+                  logits, axis: 1, scale: sampling.temperature
+                ).reshaped(format: .NHWC, shape: [1]).toCPU()
+              } else {
+                prefillTokenCPU = Functional.argmax(logits, axis: 1).reshaped(
+                  format: .NHWC, shape: [1]
+                ).toCPU()
+              }
+            }
+            if shouldCompilePrefillHeadroom {
+              graph.joined()
+              compilePrefillHeadroom(cacheCapacity: cacheCapacity)
+              shouldCompilePrefillHeadroom = false
+            }
+          }
+          prefillChunkStart += length
+          recentInteractionStatistics[interactionStatisticsIndex].prefillDurationSoFar =
+            Float(CACurrentMediaTime() - prefillStartTime) + initialPrefillDurationSoFar
+          recentInteractionStatistics[interactionStatisticsIndex].prefillTokensSoFar += length
         }
-        prefillChunkStart += length
-        recentInteractionStatistics[interactionStatisticsIndex].prefillDurationSoFar =
-          Float(CACurrentMediaTime() - prefillStartTime) + initialPrefillDurationSoFar
-        recentInteractionStatistics[interactionStatisticsIndex].prefillTokensSoFar += length
-      }
-      switch continuationHandler(prefillChunkStart, tokenLength, [], statistics) {
-      case .continue:
-        break
-      case .pause:
-        if let prefillTokenCPU {
-          return [prefillTokenCPU[0]]
+        switch continuationHandler(prefillChunkStart, tokenLength, [], statistics) {
+        case .continue:
+          break
+        case .pause:
+          if let prefillTokenCPU {
+            return [prefillTokenCPU[0]]
+          }
+          return []
+        case .abort:
+          return []
         }
-        return []
-      case .abort:
-        return []
       }
     }
     // A pause can return a pending end of sentence. After evaluating it, the turn is done.
@@ -1081,6 +1197,8 @@ extension Inkling2MiniTextGenerator {
     // each pick of a step that drafted and did not park, and a parked stretch's last.
     var pendingCPU: Int32? = firstToken
     lastDraftAcceptance = (rounds: 0, kept: 0)
+    if isStreaming { BackgroundPause.begin() }
+    defer { if isStreaming { BackgroundPause.end(graph: graph) } }
     while decodeIndex < decodeTokenCapacity {
       // Each step drains what it autoreleases, Metal command buffers among them: a long reply would
       // otherwise hold all of them until the call returns.
@@ -1092,9 +1210,8 @@ extension Inkling2MiniTextGenerator {
           nextTokenGPU = endThinkingTokenCPU.toGPU(0)
           pendingCPU = Self.endThinkToken
         }
-        if kvCache.tokenLength + (isDrafting ? block : 1) > cacheCapacity
-          && cacheCapacity < Self.maximumContextLength
-        {
+        // A step verifies no more rows than the caches have left, so it needs only one.
+        if kvCache.tokenLength >= cacheCapacity && cacheCapacity < Self.maximumContextLength {
           cacheCapacity = min(
             cacheCapacity + self.compilePrefillHeadroom, Self.maximumContextLength)
           Self.resizeCaches(
@@ -1321,6 +1438,8 @@ extension Inkling2MiniTextGenerator {
           }
           lastVerifyRows = rows
         }
+        // Right before the step goes to the GPU, as in prefill.
+        if isStreaming { BackgroundPause.pauseWhenBackground(graph: graph) }
         let callStart = CACurrentMediaTime()
         let outputs = decoder(key, inputs: tokens, inputs)
         let logits = outputs[0].as(of: Float16.self)

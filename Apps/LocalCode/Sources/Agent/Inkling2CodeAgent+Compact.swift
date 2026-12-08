@@ -7,8 +7,13 @@ extension Inkling2CodeAgent {
   // 256K holds 8 GiB of them, and prefill and decoding stay acceptably fast. Inkling 2 Mini keeps
   // 64K where its experts stream. Compaction starts at the same share of the window as GLM 5.3's
   // and DeepSeek 4's, and the thresholds below scale with the window: 208K, 64K, 64K and 32K of
-  // 256K.
+  // 256K. The caches end at the generator's maximumContextLength: 512K for Small, and 256K for
+  // Mini, or 64K with less than 24 GiB of memory. A turn that runs on, such as a tool call that
+  // writes a long file, stops short of it to leave the summary the reserve.
   static var maximumContextLength: Int { Generator.contextWindowLength }
+  static var maximumTokenLengthToStop: Int {
+    Generator.maximumContextLength - minimumGenerationReserve
+  }
   static var contextCheckpointCompactionTokenThreshold: Int { maximumContextLength / 16 * 13 }
   static var contextCheckpointCompactionHistoryTokenBudget: Int { maximumContextLength / 4 }
   static var minimumGenerationReserve: Int { 8_192 }
@@ -17,7 +22,7 @@ extension Inkling2CodeAgent {
 
   static var contextCheckpointCompactionPrompt: String {
     """
-    You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+    You are performing a CONTEXT CHECKPOINT COMPACTION. Stop working on the task. Create a handoff summary for another LLM that will resume the task.
 
     Include:
     - Current progress and key decisions made
@@ -25,7 +30,9 @@ extension Inkling2CodeAgent {
     - What remains to be done (clear next steps)
     - Any critical data, examples, or references needed to continue
 
-    Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+    Record only what is already known. Do not continue, check or solve any part of the task, in your thinking or in the summary: if something is unresolved, note it as open in one line and move on.
+
+    Be concise, structured, and focused on helping the next LLM seamlessly continue the work. End the summary after the last item above.
     """
   }
   static var contextCheckpointCompactionSummaryPrefix: String {
@@ -33,7 +40,9 @@ extension Inkling2CodeAgent {
     Another language model started to solve this problem and produced a summary of its thinking process. You also have access to the state of the tools that were used by that language model. Use this to build on the work that has already been done and avoid duplicating work. Here is the summary produced by the other language model, use the information in this summary to assist with your own analysis:
     """
   }
-  static var continueAfterCompactionPrompt: String { "Continue the unfinished task." }
+  static var continueAfterCompactionPrompt: String {
+    "Continue the unfinished task. Any tool call in your last message did not run."
+  }
 
   private static var toolResponsePreviewLineLimit: Int { 40 }
   private static var toolResponsePreviewSideTokenLimit: Int { 512 }

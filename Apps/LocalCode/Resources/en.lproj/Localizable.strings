@@ -52,6 +52,12 @@
 
 "move_to_dot" = "Move to...";
 
+"archive_thread" = "Archive thread";
+
+"unarchive_thread" = "Unarchive thread";
+
+"show_archived_threads" = "Show archived threads";
+
 "delete_thread_dot" = "Delete thread...";
 
 "delete_thread" = "Delete thread";
@@ -73,6 +79,12 @@
 "clear_directory_browser_data_detail" = "This directory's cookies and other website data will be deleted. Sites its threads signed in to will need a new sign-in.";
 
 "clear_bot_browser_data_detail" = "This bot's cookies and other website data will be deleted. Sites its threads signed in to will need a new sign-in.";
+
+"clear_context_cache_dot" = "Clear context cache (%@)...";
+
+"clear_context_cache" = "Clear context cache";
+
+"clear_context_cache_detail" = "The model's saved context for these threads will be deleted. Their messages stay, but the next message in a long thread takes longer while the model reads it again. A reply that was interrupted can't resume.";
 
 "clear" = "Clear";
 
@@ -2923,8 +2935,7 @@
 "remote_status_compaction_reserve" = "Compaction reserve: `%@` tokens";
 "remote_status_output_reserve" = "Output reserve: `%@` tokens";
 "remote_status_active_history" = "Active history: %@ messages";
-"remote_status_current_turn" = "Current turn: round %d of %d";
-"remote_status_turn_limit" = "Turn limit: %d model/tool rounds";
+"remote_status_current_turn" = "Current turn: round %d";
 "remote_status_select_project" = "Context: Select a project to start a session.";
 "remote_status_account_quota_not_exposed" = "Account quota: Not exposed by this provider’s chat API.";
 "remote_status_openrouter_account" = "OpenRouter account";
@@ -3162,7 +3173,7 @@
 "location" = "Location";
 "serve_context_cache_detail" = "A conversation that continues an earlier request picks up where it left off instead of reading everything again. This file is shared with chats in the workspace folder.";
 "limits" = "Limits";
-"serve_limits_detail" = "Requests run one at a time, since the models can't batch yet. Up to 128 more wait in line, and a chat you're running always goes first. Nothing is stored between requests, so each one sends the whole conversation. Images aren't supported yet.";
+"serve_limits_detail" = "Requests run one at a time, since the models can't batch yet. Up to 128 more wait in line, and a chat you're running always goes first. Nothing is stored between requests, so each one sends the whole conversation. Images have to be sent as base64 data, to a model that understands them.";
 "port_x_is_in_use" = "Port %@ is in use by another app";
 
 "local_model_not_on_phone" = "This model isn't on this iPhone, and it is too large to download here. Choose another model.";
@@ -3198,6 +3209,7 @@
 "needs_a_bot_token" = "Needs a bot token";
 "needs_messages_permission" = "Needs Messages permission";
 "message_yourself_to_start" = "Message yourself to start";
+"messages" = "Messages";
 "imessage_detail" = "Message yourself in Messages, from this Mac or your other devices, to work with Local Code’s threads while it’s open. It reads the chat with the Messages permission above and answers there. Send /help for commands.";
 "telegram_detail" = "Message your own Telegram bot to work with Local Code’s threads while it’s open. Create a bot with @BotFather, set its token here, and send the bot the pairing code. Send /help for commands.";
 "discord_detail" = "Message your own Discord bot to work with Local Code’s threads while it’s open. Create an application with a bot in the Discord Developer Portal, set the bot’s token here, and send the bot the pairing code in a direct message or by mentioning it. Send /help for commands.";

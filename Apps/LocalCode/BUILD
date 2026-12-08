@@ -2,6 +2,7 @@ load("@build_bazel_rules_apple//apple:ios.bzl", "ios_application", "ios_framewor
 load("@build_bazel_rules_apple//apple:macos.bzl", "macos_command_line_application", "macos_dylib")
 load("@build_bazel_rules_apple//apple:resources.bzl", "apple_resource_group")
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_binary", "swift_library", "swift_test")
+load("@dflat//:dflat.bzl", "dflatc")
 load("@rules_xcodeproj//xcodeproj:defs.bzl", "top_level_target", "xcodeproj")
 load(":pico_build_info.bzl", "pico_build_info")
 
@@ -17,9 +18,11 @@ exports_files([
     "Sources/Agent/SystemPrompt.swift",
     "Sources/Agent/TextGenerator.swift",
     "Sources/Models/ContextCache.swift",
+    "Sources/Models/ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4ContextCache.swift",
     "Sources/Models/DeepSeek4TextGenerator.swift",
     "Sources/Models/DeepSeek4_1ContextCache.swift",
+    "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4_1TextGenerator.swift",
     "Sources/Models/DeepSeek4_1EngramCache.swift",
     "Sources/Models/DeepSeek4_1Image.swift",
@@ -31,7 +34,17 @@ exports_files([
     "Sources/Models/Inkling2SmallContextCache.swift",
     "Sources/Models/Inkling2SmallImage.swift",
     "Sources/Models/Inkling2SmallTextGenerator.swift",
+    "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
+    "Sources/Models/GLM5_3ContextCacheEvictionManager.swift",
+    "Sources/Models/Inkling2MiniContextCacheEvictionManager.swift",
+    "Sources/Models/Inkling2SmallContextCacheEvictionManager.swift",
 ])
+
+dflatc(
+    name = "context_cache_schema",
+    srcs = ["Sources/Models/context_cache.fbs"],
+    visibility = ["//visibility:public"],
+)
 
 xcodeproj(
     name = "xcodeproj",
@@ -573,6 +586,7 @@ swift_test(
     deps = [
         "//Libraries/Localization",
         "//Libraries/ProjectHistoryManager",
+        "@Yams",
     ],
 )
 
@@ -582,7 +596,10 @@ swift_test(
         "Sources/Agent/ProjectMemory.swift",
         "Sources/Settings/TemplateZoo.swift",
     ] + glob(["Tests/TemplateZooTests/**/*.swift"]),
-    deps = ["//Vendors/ZIPFoundation"],
+    deps = [
+        "//Vendors/ZIPFoundation",
+        "@Yams",
+    ],
 )
 
 swift_test(
@@ -618,6 +635,7 @@ swift_test(
         "//Libraries/BinaryResources",
         "//Libraries/ProjectHistoryManager",
         "//Libraries/Tokenizer",
+        "@Yams",
     ],
 )
 
@@ -706,8 +724,11 @@ swift_test(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
+        ":context_cache_schema",
     ] + glob(["Tests/DeepSeek4ContextCacheTests/**/*.swift"]),
     deps = [
         "//Libraries/BinaryResources",
@@ -716,6 +737,7 @@ swift_test(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -725,9 +747,12 @@ swift_test(
     srcs = [
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/GLM5_3ContextCache.swift",
+        "Sources/Models/GLM5_3ContextCacheEvictionManager.swift",
         "Sources/Models/GLM5_3Image.swift",
         "Sources/Models/GLM5_3TextGenerator.swift",
+        ":context_cache_schema",
     ] + glob(["Tests/GLM5_3ContextCacheTests/**/*.swift"]),
     deps = [
         "//Libraries/BinaryResources",
@@ -736,6 +761,7 @@ swift_test(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -746,9 +772,12 @@ swift_test(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2SmallContextCache.swift",
+        "Sources/Models/Inkling2SmallContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2SmallImage.swift",
         "Sources/Models/Inkling2SmallTextGenerator.swift",
+        ":context_cache_schema",
     ] + glob(["Tests/Inkling2SmallContextCacheTests/**/*.swift"]),
     deps = [
         "//Libraries/BinaryResources",
@@ -756,6 +785,7 @@ swift_test(
         "//Libraries/ProjectHistoryManager",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -766,11 +796,15 @@ swift_test(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2MiniContextCache.swift",
+        "Sources/Models/Inkling2MiniContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2MiniTextGenerator.swift",
         "Sources/Models/Inkling2SmallContextCache.swift",
+        "Sources/Models/Inkling2SmallContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2SmallImage.swift",
         "Sources/Models/Inkling2SmallTextGenerator.swift",
+        ":context_cache_schema",
     ] + glob(["Tests/Inkling2MiniContextCacheTests/**/*.swift"]),
     deps = [
         "//Libraries/BinaryResources",
@@ -778,6 +812,62 @@ swift_test(
         "//Libraries/ProjectHistoryManager",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
+        "@s4nnc//nnc",
+    ],
+)
+
+swift_test(
+    name = "Qwen3_5ContextCacheTests",
+    srcs = [
+        "Sources/Agent/TextGenerator.swift",
+        "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
+        "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
+        "Sources/Models/Qwen3_5Image.swift",
+        "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
+    ] + glob(["Tests/Qwen3_5ContextCacheTests/**/*.swift"]),
+    deps = [
+        "//Libraries/BinaryResources",
+        "//Libraries/DataModels",
+        "//Libraries/ModelZoo",
+        "//Libraries/ProjectHistoryManager",
+        "//Libraries/SFMT",
+        "//Libraries/SwiftDiffusion",
+        "//Libraries/SwiftLLM",
+        "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
+        "@s4nnc//nnc",
+    ],
+)
+
+swift_test(
+    name = "DeepSeek4_1ContextCacheEvictionTests",
+    srcs = [
+        "Sources/Agent/DeepSeekTextGenerator.swift",
+        "Sources/Agent/TextGenerator.swift",
+        "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
+        "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
+        "Sources/Models/DeepSeek4TextGenerator.swift",
+        "Sources/Models/DeepSeek4_1ContextCache.swift",
+        "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
+        "Sources/Models/DeepSeek4_1EngramCache.swift",
+        "Sources/Models/DeepSeek4_1Image.swift",
+        "Sources/Models/DeepSeek4_1TextGenerator.swift",
+        ":context_cache_schema",
+    ] + glob(["Tests/DeepSeek4_1ContextCacheEvictionTests/**/*.swift"]),
+    deps = [
+        "//Libraries/BinaryResources",
+        "//Libraries/DataModels",
+        "//Libraries/ProjectHistoryManager",
+        "//Libraries/SwiftDiffusion",
+        "//Libraries/SwiftLLM",
+        "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -788,12 +878,16 @@ swift_test(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
         "Sources/Models/DeepSeek4_1ContextCache.swift",
+        "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4_1EngramCache.swift",
         "Sources/Models/DeepSeek4_1Image.swift",
         "Sources/Models/DeepSeek4_1TextGenerator.swift",
+        ":context_cache_schema",
     ] + glob(["Tests/DeepSeek4_1ResidentMappingTests/**/*.swift"]),
     deps = [
         "//Libraries/BinaryResources",
@@ -802,6 +896,7 @@ swift_test(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -817,13 +912,18 @@ swift_test(
         "Sources/LocalPathResolver.swift",
         "Sources/Resources.swift",
     ] + glob(["Tests/FileToolsTests/**/*.swift"]),
+    discover_tests = False,
     deps = [
         "//Libraries/BashToolContext",
         "//Libraries/Localization",
         "//Libraries/PDFTextExtractor",
         "//Libraries/SwiftLLM",
+        "//Vendors/NodeJS:NodeMobile",
+        "//Vendors/PythonIOS:PythonRuntime",
         "//Vendors/Ripgrep:api",
         "//Vendors/Ripgrep:search",
+        "//Vendors/ios_system",
+        "@build_bazel_rules_swift//tools/test_observer",
     ],
 )
 
@@ -837,7 +937,7 @@ swift_library(
     name = "LocalCodeLib",
     srcs = glob(
         ["Sources/**/*.swift"],
-    ),
+    ) + [":context_cache_schema"],
     defines = select({
         ":direct_distribution": ["DIRECT_DISTRIBUTION"],
         "//conditions:default": [],
@@ -1031,21 +1131,28 @@ swift_library(
         "Sources/ModelSpeed/Qwen3_5Speedometer.swift",
         "Sources/ModelSpeed/Speedometer.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
         "Sources/Models/DeepSeek4_1ContextCache.swift",
+        "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4_1EngramCache.swift",
         "Sources/Models/DeepSeek4_1Image.swift",
         "Sources/Models/DeepSeek4_1TextGenerator.swift",
         "Sources/Models/GLM5_3ContextCache.swift",
+        "Sources/Models/GLM5_3ContextCacheEvictionManager.swift",
         "Sources/Models/GLM5_3Image.swift",
         "Sources/Models/GLM5_3TextGenerator.swift",
         "Sources/Models/Inkling2MiniContextCache.swift",
+        "Sources/Models/Inkling2MiniContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2MiniTextGenerator.swift",
         "Sources/Models/Inkling2SmallContextCache.swift",
+        "Sources/Models/Inkling2SmallContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2SmallImage.swift",
         "Sources/Models/Inkling2SmallTextGenerator.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
         "Sources/NodeMobileCommandResources.swift",
@@ -1054,6 +1161,7 @@ swift_library(
         "Sources/RemoteAPI/RemoteToolSchema.swift",
         "Sources/RemoteAPI/RemoteToolsBridge.swift",
         "Sources/Resources.swift",
+        ":context_cache_schema",
     ],
     module_name = "LocalCodeCLI",
     visibility = ["//Apps/LocalCode:__subpackages__"],
@@ -1089,6 +1197,7 @@ swift_library(
         "//Vendors/ios_system",
         "@SwiftArgumentParser//:ArgumentParser",
         "@Yams",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
         "@swift-atomics//:SwiftAtomics",
     ],
@@ -1155,9 +1264,12 @@ swift_binary(
         "Eval/QwenAIME25EvalCLI.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1169,6 +1281,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1188,9 +1301,12 @@ swift_binary(
         "Eval/QwenLongBenchV2EvalCLI.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1202,6 +1318,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1213,9 +1330,12 @@ swift_binary(
         "Debug/TextGeneratorUnloadProbe.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
     ],
     deps = [
         "//Libraries/BinaryResources",
@@ -1226,6 +1346,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1239,9 +1360,12 @@ swift_binary(
         "Sources/Agent/TextGenerator.swift",
         "Sources/Agent/ToolCallParser.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1253,6 +1377,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1264,8 +1389,11 @@ swift_binary(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1275,6 +1403,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1287,9 +1416,12 @@ swift_binary(
         "Sources/ModelSpeed/Qwen3_5Speedometer.swift",
         "Sources/ModelSpeed/Speedometer.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1301,6 +1433,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
         "@swift-atomics//:SwiftAtomics",
     ],
@@ -1313,11 +1446,15 @@ swift_binary(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1329,6 +1466,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1340,8 +1478,11 @@ swift_binary(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1352,6 +1493,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1392,12 +1534,16 @@ swift_binary(
         "Sources/Agent/ViewTool.swift",
         "Sources/LocalPathResolver.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
         "Sources/Resources.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1481,21 +1627,28 @@ swift_binary(
         "Sources/Agent/ViewTool.swift",
         "Sources/LocalPathResolver.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
         "Sources/Models/DeepSeek4_1ContextCache.swift",
+        "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4_1EngramCache.swift",
         "Sources/Models/DeepSeek4_1Image.swift",
         "Sources/Models/DeepSeek4_1TextGenerator.swift",
         "Sources/Models/GLM5_3ContextCache.swift",
+        "Sources/Models/GLM5_3ContextCacheEvictionManager.swift",
         "Sources/Models/GLM5_3Image.swift",
         "Sources/Models/GLM5_3TextGenerator.swift",
         "Sources/Models/Inkling2MiniContextCache.swift",
+        "Sources/Models/Inkling2MiniContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2MiniTextGenerator.swift",
         "Sources/Models/Inkling2SmallContextCache.swift",
+        "Sources/Models/Inkling2SmallContextCacheEvictionManager.swift",
         "Sources/Models/Inkling2SmallImage.swift",
         "Sources/Models/Inkling2SmallTextGenerator.swift",
         "Sources/Models/Qwen3_5ContextCache.swift",
+        "Sources/Models/Qwen3_5ContextCacheEvictionManager.swift",
         "Sources/Models/Qwen3_5Image.swift",
         "Sources/Models/Qwen3_5TextGenerator.swift",
         "Sources/Resources.swift",
@@ -1513,6 +1666,7 @@ swift_binary(
         "Sources/Serve/ServeMetrics.swift",
         "Sources/Serve/StreamingHTTPServer.swift",
         "Sources/Serve/WireProtocol.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1551,8 +1705,11 @@ swift_binary(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1562,6 +1719,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1573,8 +1731,11 @@ swift_binary(
         "Sources/Agent/DeepSeekTextGenerator.swift",
         "Sources/Agent/TextGenerator.swift",
         "Sources/Models/ContextCache.swift",
+        "Sources/Models/ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4ContextCache.swift",
+        "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
         "Sources/Models/DeepSeek4TextGenerator.swift",
+        ":context_cache_schema",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -1584,6 +1745,7 @@ swift_binary(
         "//Libraries/SwiftDiffusion",
         "//Libraries/SwiftLLM",
         "//Libraries/Tokenizer",
+        "@dflat//:SQLiteDflat",
         "@s4nnc//nnc",
     ],
 )
@@ -1610,15 +1772,20 @@ _DEEPSEEK_NATIVE_SRCS = [
     "Sources/Agent/DeepSeekTextGenerator.swift",
     "Sources/Agent/TextGenerator.swift",
     "Sources/Models/ContextCache.swift",
+    "Sources/Models/ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4ContextCache.swift",
+    "Sources/Models/DeepSeek4ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4TextGenerator.swift",
     "Sources/Models/DeepSeek4_1ContextCache.swift",
+    "Sources/Models/DeepSeek4_1ContextCacheEvictionManager.swift",
     "Sources/Models/DeepSeek4_1EngramCache.swift",
     "Sources/Models/DeepSeek4_1Image.swift",
     "Sources/Models/DeepSeek4_1TextGenerator.swift",
     "Sources/Models/GLM5_3ContextCache.swift",
+    "Sources/Models/GLM5_3ContextCacheEvictionManager.swift",
     "Sources/Models/GLM5_3Image.swift",
     "Sources/Models/GLM5_3TextGenerator.swift",
+    ":context_cache_schema",
 ]
 
 _DEEPSEEK_NATIVE_DEPS = [
@@ -1628,6 +1795,7 @@ _DEEPSEEK_NATIVE_DEPS = [
     "//Libraries/SwiftDiffusion",
     "//Libraries/SwiftLLM",
     "//Libraries/Tokenizer",
+    "@dflat//:SQLiteDflat",
     "@s4nnc//nnc",
 ]
 

@@ -15,6 +15,13 @@ struct BrowserAPITests {
     let fixture = URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath()
     let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    // Two files with one name and different contents.
+    let sameName = ["one", "two"].map { output.appendingPathComponent($0 + "/same.txt") }
+    for (url, text) in zip(sameName, ["1", "twenty-one bytes long"]) {
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: url)
+    }
     try checkRequests(fixture: fixture)
     print("Verified request parsing and destination resolution.")
     let session = BrowserSession(scripts: scripts, dataStore: .nonPersistent())
@@ -338,6 +345,137 @@ struct BrowserAPITests {
         }
       ),
       (
+        "the mouse clicks viewport coordinates with held keys, any button, and click counts",
+        {
+          run(
+            "async tab => { await tab.page.evaluate(() => { const pad = document.createElement('div'); pad.id = 'pad'; pad.style.cssText = 'position: fixed; left: 600px; top: 100px; width: 200px; height: 100px'; document.body.append(pad); window.padLog = []; for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu', 'auxclick']) pad.addEventListener(type, e => padLog.push([e.type, e.button, e.buttons, e.detail, e.shiftKey].join(' '))); document.addEventListener('keydown', e => { if (e.key === 'Shift') padLog.push(['keydown', e.key, e.code, e.keyCode, e.location].join(' ')); }); }); const { mouse, keyboard } = tab.playwright; await keyboard.down('Shift'); await mouse.click(700, 150); await keyboard.up('Shift'); await mouse.dblclick(700, 150); await mouse.click(700, 150, {button: 'right'}); await tab.playwright.locator('#pad').dispatchEvent('click', {detail: 7}); return await tab.page.evaluate(() => { document.querySelector('#pad').remove(); return padLog; }); }"
+          )
+        },
+        { value in
+          try expect(
+            try scriptResult(value) as? [String] == [
+              "keydown Shift ShiftLeft 16 1",
+              "pointerdown 0 1 0 true", "mousedown 0 1 1 true", "pointerup 0 0 0 true",
+              "mouseup 0 0 1 true", "click 0 0 1 true",
+              "pointerdown 0 1 0 false", "mousedown 0 1 1 false", "pointerup 0 0 0 false",
+              "mouseup 0 0 1 false", "click 0 0 1 false",
+              "pointerdown 0 1 0 false", "mousedown 0 1 2 false", "pointerup 0 0 0 false",
+              "mouseup 0 0 2 false", "click 0 0 2 false", "dblclick 0 0 2 false",
+              "pointerdown 2 2 0 false", "mousedown 2 2 1 false", "contextmenu 2 2 1 false",
+              "pointerup 2 0 0 false", "mouseup 2 0 1 false", "auxclick 2 0 1 false",
+              "click 0 0 7 false",
+            ])
+        }
+      ),
+      (
+        "the mouse wheel scrolls the page under the pointer",
+        {
+          run(
+            "async tab => { await tab.playwright.mouse.move(300, 300); const before = scrollY; await tab.playwright.mouse.wheel(0, 200); const moved = scrollY - before; scrollTo(0, 0); return moved; }"
+          )
+        },
+        { value in
+          try expect(try scriptResult(value) as? Double == 200)
+        }
+      ),
+      (
+        "clicks wait out a covering element and refuse one the pointer brings up",
+        {
+          run(
+            "async tab => { await tab.page.evaluate(() => { const button = document.createElement('button'); button.id = 'covered'; button.textContent = 'Covered'; button.addEventListener('click', () => { button.dataset.clicks = String(Number(button.dataset.clicks ?? 0) + 1); }); const cover = document.createElement('div'); cover.style.cssText = 'position: fixed; inset: 0'; document.body.prepend(button); document.body.append(cover); setTimeout(() => cover.remove(), 300); }); const button = tab.playwright.getByRole('button', {name: 'Covered'}); await button.click(); const first = await button.getAttribute('data-clicks'); await tab.playwright.mouse.move(0, 0); await tab.page.evaluate(() => document.querySelector('#covered').addEventListener('pointerover', () => { const shield = document.createElement('div'); shield.id = 'shield'; shield.style.cssText = 'position: fixed; inset: 0'; document.body.append(shield); }, {once: true})); let error; try { await button.click({timeout: 500}); } catch (e) { error = e.message; } const clicks = await button.getAttribute('data-clicks'); await tab.page.evaluate(() => { document.querySelector('#covered').remove(); document.querySelector('#shield').remove(); }); return {first, error, clicks}; }"
+          )
+        },
+        { value in
+          let result = try scriptResult(value) as! [String: Any]
+          try expect(result["first"] as? String == "1" && result["clicks"] as? String == "1")
+          try expect(
+            (result["error"] as? String)?.contains("obscured by <div id=\"shield\"") == true)
+        }
+      ),
+      (
+        "key names resolve through Playwright's layout",
+        {
+          run(
+            "async tab => { await tab.page.evaluate(() => { window.keyLog = []; document.addEventListener('keydown', e => keyLog.push([e.key, e.code, e.keyCode, e.location, e.shiftKey].join(' '))); }); const query = tab.playwright.getByLabel('Query'); await query.fill(''); for (const key of ['Shift+KeyA', 'Shift+a', 'Digit1', 'F5']) await query.press(key); let unknown; try { await query.press('Foo'); } catch (e) { unknown = e.message; } await query.pressSequentially('é!'); const value = await query.inputValue(); await query.selectText(); const selected = await query.evaluate(e => [e.selectionStart, e.selectionEnd]); await query.clear(); return {value, selected, cleared: await query.inputValue(), unknown, keys: await tab.page.evaluate(() => keyLog)}; }"
+          )
+        },
+        { value in
+          let result = try scriptResult(value) as! [String: Any]
+          try expect(result["value"] as? String == "Aa1é!" && result["cleared"] as? String == "")
+          try expect(result["selected"] as? [Int] == [0, 5])
+          try expect((result["unknown"] as? String)?.hasPrefix("Unknown key: \"Foo\"") == true)
+          try expect(
+            result["keys"] as? [String] == [
+              "Shift ShiftLeft 16 1 true", "A KeyA 65 0 true", "Shift ShiftLeft 16 1 true",
+              "a KeyA 65 0 true", "1 Digit1 49 0 false", "F5 F5 116 0 false",
+              "! Digit1 49 0 false",
+            ])
+        }
+      ),
+      (
+        "dragTo drops HTML drags, drags pointers, and setInputFiles uploads project files",
+        {
+          run(
+            "async tab => { await tab.page.evaluate(() => { const area = document.createElement('div'); area.id = 'drag-area'; area.innerHTML = '<div id=\"card\" draggable=\"true\">Card</div><div id=\"lane\" style=\"height: 60px\">Lane</div><div id=\"handle\">Handle</div><input type=\"file\" aria-label=\"Upload\"><input type=\"file\" aria-label=\"Locked\" disabled>'; window.uploadEvents = []; for (const input of area.querySelectorAll('input')) input.addEventListener('change', e => uploadEvents.push(e.target.ariaLabel + ' ' + e.isTrusted)); document.body.prepend(area); const lane = area.querySelector('#lane'); area.querySelector('#card').addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'card-1'); const box = e.target.getBoundingClientRect(); window.dragStartOnCard = e.clientY >= box.top && e.clientY <= box.bottom; }); lane.addEventListener('dragover', e => e.preventDefault()); lane.addEventListener('drop', e => { lane.dataset.dropped = e.dataTransfer.getData('text/plain'); }); window.pressedMoves = 0; document.addEventListener('pointermove', e => { if (e.buttons === 1) pressedMoves++; }); }); const pw = tab.playwright; await pw.locator('#card').dragTo(pw.locator('#lane')); await pw.locator('#handle').dragTo(pw.locator('#lane'), {steps: 4}); const upload = pw.getByLabel('Upload'); await upload.setInputFiles(\(literal(fixture.path))); await upload.setInputFiles(\(literal(fixture.path))); await pw.getByLabel('Locked').setInputFiles(\(literal(fixture.path))); let forbidden; try { await upload.setInputFiles('/forbidden/a.txt'); } catch (e) { forbidden = e.message; } return await tab.page.evaluate(() => { const file = document.querySelector('#drag-area input').files[0]; const result = {dropped: document.querySelector('#lane').dataset.dropped, dragStartOnCard, pressedMoves, file: [file.name, file.type, file.size > 1000], locked: document.querySelector('#drag-area input[disabled]').files.length, uploadEvents}; document.querySelector('#drag-area').remove(); return result; }).then(result => ({...result, forbidden})); }"
+          )
+        },
+        { value in
+          let result = try scriptResult(value) as! [String: Any]
+          try expect(
+            result["dropped"] as? String == "card-1" && result["pressedMoves"] as? Int == 4
+              && result["dragStartOnCard"] as? Bool == true)
+          try expect(result["file"] as? [AnyHashable] == ["fixture.html", "text/html", true])
+          // The input's own panel sends trusted events, and none when it chooses the files the
+          // input has; a disabled input opens no panel, so Playwright sets the files' contents.
+          try expect(
+            result["locked"] as? Int == 1
+              && result["uploadEvents"] as? [String] == ["Upload true", "Locked false"])
+          try expect(
+            (result["forbidden"] as? String)?.contains("outside the permitted directories") == true)
+        }
+      ),
+      (
+        "a click follows its press, and an action that fails holds nothing",
+        {
+          run(
+            "async tab => { const pw = tab.playwright; await tab.page.evaluate(() => { const area = document.createElement('div'); area.id = 'press-area'; area.style.cssText = 'position: fixed; left: 600px; top: 400px; width: 300px; height: 300px'; area.innerHTML = '<button id=\"under\" style=\"position: absolute; left: 0; top: 0; width: 200px; height: 60px\">Under</button><button id=\"dismiss\" style=\"position: absolute; left: 0; top: 0; width: 200px; height: 60px\">Dismiss</button><div id=\"source\" style=\"position: absolute; left: 0; top: 100px; width: 80px; height: 30px\">Source</div><div id=\"sink\" style=\"position: absolute; left: 120px; top: 100px; width: 80px; height: 30px\">Sink</div><button id=\"other\" style=\"position: absolute; left: 0; top: 160px\">Other</button><input type=\"file\" id=\"attach\" aria-label=\"Attach\" style=\"position: absolute; left: 0; top: 220px\">'; document.body.append(area); window.pressLog = []; area.querySelector('#dismiss').addEventListener('mousedown', e => e.target.remove()); area.querySelector('#under').addEventListener('click', () => pressLog.push('under')); area.querySelector('#other').addEventListener('click', e => pressLog.push('other ' + e.shiftKey)); area.querySelector('#source').addEventListener('pointerover', () => { const shield = document.createElement('div'); shield.id = 'press-shield'; shield.style.cssText = 'position: fixed; inset: 0'; document.body.append(shield); }, {once: true}); document.addEventListener('pointermove', e => { window.lastButtons = e.buttons; }); }); await pw.locator('#dismiss').click(); let dragError; try { await pw.locator('#source').dragTo(pw.locator('#sink'), {timeout: 300}); } catch (e) { dragError = e.message; } await tab.page.evaluate(() => document.querySelector('#press-shield').remove()); await pw.mouse.move(0, 0); let modifierError; try { await pw.locator('#under').click({modifiers: ['Ctrl']}); } catch (e) { modifierError = e.message; } const box = await pw.locator('#other').boundingBox(); await pw.mouse.click(box.x + box.width / 2, box.y + box.height / 2); const attach = pw.getByLabel('Attach'); let nonPath; try { await attach.setInputFiles({name: 'a.txt', buffer: 'x'}); } catch (e) { nonPath = e.message; } const pending = attach.setInputFiles(\(literal(fixture.path))); const old = document.querySelector('#attach'); old.replaceWith(old.cloneNode()); await pending; return {dragError, modifierError, nonPath, attached: document.querySelector('#attach').files.length, ...await tab.page.evaluate(() => ({log: pressLog, buttons: lastButtons}))}; }"
+          )
+        },
+        { value in
+          let result = try scriptResult(value) as! [String: Any]
+          try expect(
+            result["log"] as? [String] == ["other false"] && result["buttons"] as? Int == 0)
+          try expect((result["dragError"] as? String)?.contains("obscured by") == true)
+          try expect(
+            (result["modifierError"] as? String)?.contains("Unsupported modifier Ctrl") == true)
+          try expect((result["nonPath"] as? String)?.contains("takes file paths") == true)
+          try expect(result["attached"] as? Int == 1)
+        }
+      ),
+      (
+        "a cancelled press lets go of its keys when the command ends",
+        {
+          _ = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in cancelled = true }
+          return run(
+            "async tab => { await tab.playwright.keyboard.press('Shift', {delay: 1000}); }")
+        },
+        { value in
+          try expect(try failure(value).localizedDescription.contains("cancelled"))
+          cancelled = false
+        }
+      ),
+      (
+        "the cancelled press cannot let go of a key the next command holds",
+        {
+          run(
+            "async tab => { const pw = tab.playwright; await pw.keyboard.down('Shift'); await new Promise(resolve => setTimeout(resolve, 1200)); const box = await pw.locator('#other').boundingBox(); await pw.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await pw.keyboard.up('Shift'); return await tab.page.evaluate(() => { document.querySelector('#press-area').remove(); return pressLog; }); }"
+          )
+        },
+        { value in
+          try expect(try scriptResult(value) as? [String] == ["other false", "other true"])
+        }
+      ),
+      (
         "page globals through page.evaluate, DOM through the isolated world",
         {
           run(
@@ -363,6 +501,37 @@ struct BrowserAPITests {
         }
       ),
       (
+        "setInputFiles finishes on the page's live input, whatever the page does with its events",
+        {
+          run(
+            "async tab => { const pw = tab.playwright; const area = document.createElement('div'); area.id = 'choice-area'; area.innerHTML = ['clearing', 'replacing', 'stopping', 'after', 'redirect', 'decoy', 'first', 'second'].map(id => '<input type=file id=' + id + '>').join(''); document.body.prepend(area); const log = []; area.addEventListener('change', e => { const input = e.target; log.push(input.id + ' ' + input.files.length + ' ' + input.files[0]?.size); if (input.id === 'clearing') input.value = ''; if (input.id === 'after') input.replaceWith(input.cloneNode()); }); const stop = e => { if (e.target.id !== 'stopping') return; log.push('stopped ' + e.type + ' ' + e.target.files.length); if (e.type === 'change') e.target.value = ''; e.stopImmediatePropagation(); }; window.addEventListener('input', stop, true); window.addEventListener('change', stop, true); let clicks = 0; area.querySelector('#redirect').addEventListener('click', () => { clicks++; area.querySelector('#decoy').click(); }); const one = \(literal(sameName[0].path)), two = \(literal(sameName[1].path)); await pw.locator('#clearing').setInputFiles(one); const cleared = area.querySelector('#clearing').files.length; await pw.locator('#clearing').setInputFiles(two); await pw.locator('#replacing').setInputFiles(one); await pw.locator('#replacing').setInputFiles(two); const replaced = area.querySelector('#replacing').files[0].size; const started = Date.now(); await pw.locator('#stopping').setInputFiles(one, {timeout: 1000}); const stoppedIn = Date.now() - started; const stoppedCleared = area.querySelector('#stopping').files.length; await pw.locator('#after').setInputFiles(one); await pw.locator('#redirect').setInputFiles(two); await Promise.all([pw.locator('#first').setInputFiles(one), pw.locator('#second').setInputFiles(two)]); window.removeEventListener('input', stop, true); window.removeEventListener('change', stop, true); const result = {log, cleared, replaced, fast: stoppedIn < 900, stoppedCleared, clicks, decoy: area.querySelector('#decoy').files.length, first: area.querySelector('#first').files.length, second: area.querySelector('#second').files[0]?.size}; area.remove(); return result; }"
+          )
+        },
+        { value in
+          let result = try scriptResult(value) as! [String: Any]
+          try expect(
+            result["log"] as? [String] == [
+              "clearing 1 1", "clearing 1 21", "replacing 1 1", "replacing 1 21", "stopped input 1",
+              "stopped change 1", "after 1 1", "redirect 1 21", "first 1 1", "second 1 21",
+            ])
+          try expect(result["cleared"] as? Int == 0 && result["replaced"] as? Int == 21)
+          try expect(result["fast"] as? Bool == true && result["stoppedCleared"] as? Int == 0)
+          try expect(result["clicks"] as? Int == 0 && result["decoy"] as? Int == 0)
+          try expect(result["first"] as? Int == 1 && result["second"] as? Int == 21)
+        }
+      ),
+      (
+        "a hidden tab dismisses a file panel the page opens",
+        {
+          run(
+            "async tab => { const input = Object.assign(document.createElement('input'), {type: 'file', id: 'picker'}); document.body.prepend(input); const cancelled = new Promise(resolve => input.addEventListener('cancel', resolve, {once: true})); await tab.playwright.locator('#picker').click(); await cancelled; input.remove(); return input.files.length; }"
+          )
+        },
+        { value in
+          try expect(try scriptResult(value) as? Int == 0)
+        }
+      ),
+      (
         "console output, errors, and dialogs", { ["console", "--clear"] },
         { value in
           let messages = try object(value)["messages"] as! [[String: Any]]
@@ -374,6 +543,12 @@ struct BrowserAPITests {
             messages.contains {
               $0["level"] as? String == "dialog"
                 && $0["text"] as? String == "confirm (dismissed): Delete everything?"
+            })
+          try expect(
+            messages.contains {
+              $0["level"] as? String == "dialog"
+                && ($0["text"] as? String)?.hasPrefix("file chooser (dismissed):") == true
+                && ($0["text"] as? String)?.contains("setInputFiles") == true
             })
         }
       ),

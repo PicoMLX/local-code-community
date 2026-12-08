@@ -23,24 +23,29 @@ The engine and the model still matter, and the rest of this section covers them:
 
 Local Code downloads its own quantized checkpoints of each model:
 
-| Model | Quantizations | Input | Download size |
-| --- | --- | --- | --- |
-| DeepSeek 4.1 Flash 1017 | 2-bit S, 3-bit S | Text and images | 376 GB, 412 GB |
-| DeepSeek 4 Flash 0731 | 2-bit S | Text | 89.4 GB |
-| Qwen 3.8 27B | 2-bit S, 4-bit S, 8-bit S | Text and images | 9.6 GB, 21.3 GB, 29.2 GB |
+| Model | Quantizations | Input | Download size | Draft model |
+| --- | --- | --- | --- | --- |
+| DeepSeek 4.1 Flash 1017 | 2-bit S, 3-bit S | Text and images | 376 GB, 412 GB | DSpark, 7.4 GB |
+| DeepSeek 4 Flash 0731 | 2-bit S | Text | 89.4 GB | — |
+| GLM 5.3 Flash | 4-bit S | Text and images | 157 GB | DFlash2, 1.1 GB |
+| Inkling 2 Small | 2-bit S | Text and images | 191 GB | DSpark, 1.5 GB |
+| Inkling 2 Mini | 2-bit S, 4-bit S | Text and images | 10.2 GB, 16.6 GB | DSpark, 0.4 GB |
+| Qwen 3.8 27B | 2-bit S, 4-bit S, 8-bit S | Text and images | 9.6 GB, 21.3 GB, 29.2 GB | — |
 
-The DeepSeek 4.1 Flash 1017 sizes include a 203 GB engram file, which both of its quantizations share.
+The DeepSeek 4.1 Flash 1017 sizes include a 203 GB engram file, which both of its quantizations share. A draft model downloads along with its model, and the download size leaves it out. It makes decoding faster (see [Performance on Macs](#performance-on-macs)), but the model also runs without it.
 
-The DeepSeek models are mixtures of experts, and they are larger than the memory of most Macs. For example, the DeepSeek 4.1 Flash 1017 (2-bit S) checkpoint is about 173 GB. Local Code keeps as many of the most used experts in memory as there is room for, and streams the rest from disk. It also leaves room for the other apps you run. The experts kept in memory never take more than the Mac's memory minus 32 GB, or more than 72% of the memory that is free when the model loads. So these models run on Macs with less memory than the checkpoint, run faster the more memory there is, and leave the rest of the Mac usable.
+The DeepSeek models, GLM 5.3 Flash and Inkling 2 Small are mixtures of experts, and they are larger than the memory of most Macs. For example, the DeepSeek 4.1 Flash 1017 (2-bit S) checkpoint is about 173 GB. Local Code keeps as many of the most used experts in memory as there is room for, and streams the rest from disk. It also leaves room for the other apps you run. The experts kept in memory never take more than the Mac's memory minus 32 GB, or more than about three quarters of the memory that is free when the model loads. So these models run on Macs with less memory than the checkpoint, run faster the more memory there is, and leave the rest of the Mac usable.
+
+Inkling 2 Mini is a mixture of experts too, small enough to stay in memory on devices with 32 GB or more. With less memory, such as on an iPhone or an iPad, it keeps between 2.3 and 6 GB of its experts in memory, depending on the device, and streams the rest.
 
 During setup, Local Code suggests a model based on the device's memory:
 
-- under 32 GB: Qwen 3.8 27B (2-bit S)
-- 32 GB and up: Qwen 3.8 27B (4-bit S)
-- 48 GB and up: DeepSeek 4 Flash 0731
-- 64 GB and up: DeepSeek 4.1 Flash 1017
+- under 32 GB: Inkling 2 Mini (2-bit S)
+- 32 GB and up: Inkling 2 Mini (4-bit S)
+- 64 GB and up: DeepSeek 4 Flash 0731
+- 96 GB and up: DeepSeek 4.1 Flash 1017
 
-You can switch to any model later.
+Setup also lists the two DeepSeek models, Inkling 2 Mini and Inkling 2 Small on every device. You can switch to any model later.
 
 ### The In-App Sandbox
 
@@ -86,9 +91,11 @@ Speeds are in tokens per second, given as prefill / decode. Each column starts w
 | --- | --- | --- | --- | --- |
 | Qwen 3.8 27B (4-bit S) | 1,450 / 40.4 | 1,296 / 35.0 | 1,005 / 27.9 | 456 / 13.5 |
 | DeepSeek 4 Flash 0731 (2-bit S) | 1,361 / 42.3 | 1,316 / 41.7 | 1,237 / 40.9 | 924 / 36.7 |
-| DeepSeek 4.1 Flash 1017 (2-bit S) | 346 / 18.7 | 339 / 17.1 | 339 / 17.2 | 355 / 15.7 |
+| DeepSeek 4.1 Flash 1017 (2-bit S) | 417 / 24.1 | 416 / 21.5 | 418 / 22.4 | 424 / 22.4 |
+| Inkling 2 Small (2-bit S) | 278 / 15.4 | 282 / 15.4 | 273 / 13.4 | 277 / 14.9 |
+| Inkling 2 Mini (2-bit S) | 3,240 / 77.0 | 3,057 / 73.8 | 2,783 / 68.2 | 1,679 / 47.7 |
 
-On the M5 Max, the DeepSeek 4.1 Flash 1017 readings set Weights Streaming to 56 GiB (`--weights-streaming 56` in the CLI). DeepSeek 4 Flash 0731 keeps all of its weights in memory.
+On the M5 Max, the DeepSeek 4.1 Flash 1017 readings set Weights Streaming to 56 GiB (`--weights-streaming 56` in the CLI), and Inkling 2 Small streams at 72 GiB, the tier Local Code picks with 128 GB. DeepSeek 4 Flash 0731 and Inkling 2 Mini keep all of their weights in memory.
 
 **M5 Ultra, 256 GB**
 
@@ -97,8 +104,175 @@ On the M5 Max, the DeepSeek 4.1 Flash 1017 readings set Weights Streaming to 56 
 | Qwen 3.8 27B (4-bit S) | 2,689 / 54.5 | 2,247 / 44.0 | 1,988 / 33.2 | 962 / 12.2 |
 | DeepSeek 4 Flash 0731 (2-bit S) | 3,384 / 56.2 | 3,265 / 55.9 | 3,039 / 54.7 | 2,087 / 50.4 |
 | DeepSeek 4.1 Flash 1017 (2-bit S) | 4,600 / 58.9 | 4,507 / 58.6 | 4,431 / 57.9 | 3,840 / 56.1 |
+| GLM 5.3 Flash (4-bit S) | 2,687 / 56.1 | 2,654 / 56.0 | 2,619 / 55.7 | 2,332 / 54.5 |
+| Inkling 2 Small (2-bit S) | 2,892 / 54.7 | 2,746 / 53.8 | 2,509 / 52.0 | 1,616 / 44.5 |
+| Inkling 2 Mini (2-bit S) | 5,892 / 83.2 | 5,543 / 80.9 | 5,103 / 76.8 | 3,205 / 61.5 |
+| Inkling 2 Mini (4-bit S) | 5,630 / 84.3 | 5,333 / 81.9 | 4,904 / 77.9 | 3,106 / 62.3 |
 
-On the M5 Ultra, both DeepSeek readings are a second pass in the same session, without the 20-second cool-down before each prefill. For DeepSeek 4.1 Flash 1017, its engram entries are also already in memory.
+On the M5 Ultra, the DeepSeek, GLM and Inkling readings are a second pass in the same session, without the 20-second cool-down before each prefill. For DeepSeek 4.1 Flash 1017, its engram entries are also already in memory.
+
+These readings decode without a draft model. DeepSeek 4.1 Flash 1017, GLM 5.3 Flash and the Inkling 2 models also come with one: DSpark for DeepSeek and Inkling, and DFlash2 for GLM. The draft model guesses the next few tokens, and the model checks all of them in one pass. How many guesses it keeps depends on the text, so each reading below is the average over eight tasks: explaining the code read so far, rewriting one of its functions, writing a Python module with tests, refactoring a Swift function, writing JSON, solving a word problem, writing an essay and translating an email. Each task decodes its reply, thinking included, for up to 4,096 tokens, and the context is prefilled in the same session, so the draft model has seen all of it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/decode-draft-model-dark.svg">
+  <img alt="Decode speed on an M5 Ultra with 32K tokens already in context, without and with the draft model, for DeepSeek 4.1 Flash 1017, GLM 5.3 Flash and the Inkling 2 models. The data is in the table below the chart." src=".github/images/decode-draft-model-light.svg">
+</picture>
+
+**M5 Ultra, 256 GB, decode without → with the draft model**
+
+| Model | 8K already in context | 16K already in context | 32K already in context | 128K already in context |
+| --- | --- | --- | --- | --- |
+| DeepSeek 4.1 Flash 1017 (2-bit S) | 55.4 → 73.2 | 54.9 → 74.5 | 54.7 → 76.4 | 53.3 → 73.1 |
+| GLM 5.3 Flash (4-bit S) | 55.6 → 73.8 | 55.6 → 75.3 | 54.7 → 73.8 | 53.8 → 72.4 |
+| Inkling 2 Small (2-bit S) | 54.5 → 66.4 | 53.6 → 67.1 | 51.8 → 66.5 | 44.3 → 58.1 |
+| Inkling 2 Mini (2-bit S) | 82.7 → 106.6 | 80.3 → 109.6 | 76.4 → 105.4 | 61.2 → 93.2 |
+| Inkling 2 Mini (4-bit S) | 84.4 → 101.3 | 82.0 → 103.2 | 77.9 → 102.4 | 62.2 → 91.8 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/decode-draft-model-m5-max-dark.svg">
+  <img alt="Decode speed on an M5 Max with 32K tokens already in context, without and with the draft model, for DeepSeek 4.1 Flash 1017, Inkling 2 Small and Inkling 2 Mini (2-bit S). The data is in the table below the chart." src=".github/images/decode-draft-model-m5-max-light.svg">
+</picture>
+
+**M5 Max, 128 GB, decode without → with the draft model**
+
+| Model | 8K already in context | 16K already in context | 32K already in context | 128K already in context |
+| --- | --- | --- | --- | --- |
+| DeepSeek 4.1 Flash 1017 (2-bit S) | 22.1 → 24.6 | 22.3 → 24.3 | 22.6 → 24.8 | 21.6 → 23.2 |
+| Inkling 2 Small (2-bit S) | 18.7 → 17.4 | 18.5 → 18.3 | 17.9 → 16.7 | 15.7 → 14.6 |
+| Inkling 2 Mini (2-bit S) | 70.4 → 80.5 | 69.1 → 80.6 | 57.8 → 65.1 | 44.6 → 53.0 |
+
+Both speeds in each cell come from the same kind of run, so the first can differ a little from the decode readings above. On the M5 Max, the GPU rests 20 seconds before each prefill chunk and each task, as it does before each reading above. DeepSeek 4.1 Flash 1017 and Inkling 2 Small stream their weights there, and gain less from the draft model: Inkling 2 Small decodes a little slower with it.
+
+How much the draft model helps depends on what it decodes, so these tables show what the replies with the draft model hold: each token by the kind of text it is part of, as a share of each model's tokens over all four context lengths (440,432 tokens in all on the M5 Ultra, and 244,300 on the M5 Max). The two Macs' replies differ, so their shares do too. About four in five tokens are thinking, mostly prose and lists, which are harder to guess than code.
+
+**M5 Ultra, 256 GB, what the replies with the draft model hold, share of tokens**
+
+| Kind of token | DeepSeek 4.1 Flash 1017 (2-bit S) | GLM 5.3 Flash (4-bit S) | Inkling 2 Small (2-bit S) | Inkling 2 Mini (2-bit S) | Inkling 2 Mini (4-bit S) | All five |
+| --- | --- | --- | --- | --- | --- | --- |
+| Thinking, prose | 42.4% | 19.9% | 44.2% | 40.0% | 45.0% | 38.8% |
+| Thinking, list items | 18.3% | 28.1% | 15.2% | 15.1% | 11.9% | 17.4% |
+| Thinking, French | 1.4% | 5.5% | 1.6% | 1.7% | 0.8% | 2.1% |
+| Thinking, inline code | 10.4% | 12.4% | 5.3% | 5.7% | 5.7% | 7.7% |
+| Thinking, Python | 9.7% | 9.0% | 7.9% | 8.2% | 9.6% | 8.9% |
+| Thinking, Swift | 1.4% | 1.1% | 1.4% | 1.1% | 1.1% | 1.2% |
+| Thinking, other code | 0.2% | 0.1% | 0.5% | 0.2% | 1.2% | 0.5% |
+| Thinking, math | 2.8% | 3.7% | 4.0% | 3.9% | 4.9% | 3.9% |
+| **Thinking, all** | **86.6%** | **79.8%** | **80.0%** | **76.1%** | **80.0%** | **80.4%** |
+| Answer, prose | 3.6% | 7.8% | 7.1% | 10.5% | 7.5% | 7.4% |
+| Answer, list items | 0.6% | 1.5% | 3.1% | 1.4% | 1.8% | 1.7% |
+| Answer, French | 0.7% | 0.7% | 0.6% | 0.6% | 0.5% | 0.6% |
+| Answer, inline code | 0.6% | 0.7% | 2.6% | 1.7% | 2.3% | 1.6% |
+| Answer, Python | 3.9% | 2.7% | 3.5% | 6.9% | 4.8% | 4.4% |
+| Answer, Swift | 0.6% | 0.6% | 0.7% | 0.6% | 0.6% | 0.6% |
+| Answer, JSON | 1.1% | 4.5% | 0.0% | 0.0% | 0.0% | 1.0% |
+| Answer, math | 2.3% | 1.6% | 2.2% | 2.3% | 2.3% | 2.2% |
+| Answer, tables | 0.0% | 0.0% | 0.1% | 0.0% | 0.0% | 0.0% |
+| **Answer, all** | **13.4%** | **20.2%** | **20.0%** | **23.9%** | **20.0%** | **19.6%** |
+
+**M5 Max, 128 GB, what the replies with the draft model hold, share of tokens**
+
+| Kind of token | DeepSeek 4.1 Flash 1017 (2-bit S) | Inkling 2 Small (2-bit S) | Inkling 2 Mini (2-bit S) | All three |
+| --- | --- | --- | --- | --- |
+| Thinking, prose | 31.6% | 43.6% | 45.8% | 41.0% |
+| Thinking, list items | 11.4% | 23.3% | 9.0% | 14.8% |
+| Thinking, French | 1.6% | 1.3% | 1.0% | 1.3% |
+| Thinking, inline code | 4.2% | 7.0% | 4.8% | 5.4% |
+| Thinking, Python | 10.4% | 6.0% | 8.1% | 8.0% |
+| Thinking, Swift | 0.9% | 2.0% | 1.1% | 1.4% |
+| Thinking, shell | 0.9% | 0.0% | 0.0% | 0.3% |
+| Thinking, other code | 0.0% | 0.1% | 0.1% | 0.1% |
+| Thinking, math | 2.1% | 3.7% | 4.9% | 3.7% |
+| **Thinking, all** | **63.0%** | **87.0%** | **74.7%** | **75.9%** |
+| Answer, prose | 12.2% | 3.7% | 13.7% | 9.7% |
+| Answer, list items | 2.6% | 0.9% | 1.9% | 1.7% |
+| Answer, French | 0.9% | 0.6% | 0.6% | 0.7% |
+| Answer, inline code | 4.2% | 0.8% | 1.7% | 2.1% |
+| Answer, Python | 6.8% | 4.0% | 4.0% | 4.8% |
+| Answer, Swift | 0.8% | 0.7% | 0.7% | 0.7% |
+| Answer, other code | 0.1% | 0.0% | 0.0% | 0.0% |
+| Answer, JSON | 5.5% | 0.0% | 0.0% | 1.5% |
+| Answer, math | 2.3% | 2.2% | 2.6% | 2.4% |
+| Answer, tables | 1.6% | 0.0% | 0.0% | 0.4% |
+| **Answer, all** | **37.0%** | **13.0%** | **25.3%** | **24.1%** |
+
+Prose is sentences and paragraphs, and list items are bulleted or numbered lines. Inline code is names and short snippets in backticks inside sentences. Python, Swift, shell, other code and JSON are code blocks and lines of code, and math is equations and arithmetic. French is the translation, and the drafts of it while thinking. Each reply is split into tokens with its model's tokenizer, and each token counts once, as the kind of text most of its characters are part of. In the JSON task, Inkling 2 Small and Inkling 2 Mini (2-bit S) on both Macs, and Inkling 2 Mini (4-bit S), spent all 4,096 tokens thinking, so their replies hold no JSON.
+
+<details>
+<summary>Per task</summary>
+
+Decode speeds in tokens per second, without → with the draft model, at 32K already in context.
+
+**M5 Ultra, 256 GB**
+
+| Model | Explain code | Rewrite a function | Write a module | Refactor Swift | JSON | Word problem | Essay | Translation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| DeepSeek 4.1 Flash 1017 (2-bit S) | 55 → 75 | 56 → 87 | 55 → 89 | 55 → 82 | 54 → 86 | 55 → 90 | 54 → 59 | 56 → 76 |
+| GLM 5.3 Flash (4-bit S) | 54 → 71 | 54 → 76 | 55 → 77 | 56 → 79 | 54 → 99 | 56 → 89 | 54 → 57 | 56 → 93 |
+| Inkling 2 Small (2-bit S) | 52 → 69 | 52 → 71 | 52 → 82 | 52 → 72 | 52 → 63 | 52 → 82 | 52 → 52 | 52 → 63 |
+| Inkling 2 Mini (2-bit S) | 76 → 111 | 76 → 114 | 76 → 126 | 77 → 97 | 76 → 106 | 77 → 102 | 76 → 90 | 77 → 85 |
+| Inkling 2 Mini (4-bit S) | 78 → 108 | 78 → 111 | 78 → 136 | 78 → 95 | 78 → 104 | 78 → 98 | 78 → 79 | 78 → 87 |
+
+**M5 Max, 128 GB**
+
+| Model | Explain code | Rewrite a function | Write a module | Refactor Swift | JSON | Word problem | Essay | Translation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| DeepSeek 4.1 Flash 1017 (2-bit S) | 23 → 23 | 20 → 20 | 22 → 27 | 21 → 22 | 24 → 27 | 28 → 31 | 23 → 23 | 21 → 25 |
+| Inkling 2 Small (2-bit S) | 17 → 16 | 17 → 16 | 17 → 16 | 16 → 16 | 18 → 17 | 21 → 19 | 19 → 17 | 18 → 17 |
+| Inkling 2 Mini (2-bit S) | 63 → 77 | 61 → 94 | 46 → 85 | 51 → 46 | 63 → 52 | 59 → 59 | 61 → 59 | 61 → 61 |
+
+What each task's replies with the draft model hold, as a share of its tokens, over all of a Mac's models and four context lengths.
+
+**M5 Ultra, 256 GB, five models**
+
+| Kind of token | Explain code | Rewrite a function | Write a module | Refactor Swift | JSON | Word problem | Essay | Translation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Thinking, prose | 24.9% | 45.9% | 30.1% | 28.0% | 75.6% | 31.5% | 34.3% | 31.3% |
+| Thinking, list items | 36.2% | 4.3% | 7.6% | 9.6% | 13.7% | 1.5% | 33.4% | 2.0% |
+| Thinking, French | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 51.5% |
+| Thinking, inline code | 21.8% | 16.1% | 4.3% | 14.8% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, Python | 2.0% | 20.3% | 34.6% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, Swift | 0.0% | 0.0% | 0.0% | 17.3% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, other code | 0.2% | 1.7% | 1.2% | 0.0% | 0.0% | 0.2% | 0.0% | 0.0% |
+| Thinking, math | 2.2% | 2.9% | 0.8% | 0.4% | 1.2% | 31.3% | 1.4% | 0.1% |
+| **Thinking, all** | **87.4%** | **91.2%** | **78.6%** | **70.2%** | **90.5%** | **64.5%** | **69.2%** | **84.9%** |
+| Answer, prose | 2.1% | 0.5% | 0.8% | 5.4% | 2.8% | 7.3% | 30.8% | 0.0% |
+| Answer, list items | 4.6% | 0.4% | 0.3% | 8.8% | 0.0% | 1.3% | 0.0% | 0.0% |
+| Answer, French | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 14.9% |
+| Answer, inline code | 5.7% | 0.5% | 0.3% | 6.7% | 0.0% | 0.1% | 0.0% | 0.2% |
+| Answer, Python | 0.0% | 7.4% | 20.1% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Answer, Swift | 0.0% | 0.0% | 0.0% | 8.9% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Answer, JSON | 0.0% | 0.0% | 0.0% | 0.0% | 6.7% | 0.0% | 0.0% | 0.0% |
+| Answer, math | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 26.8% | 0.0% | 0.0% |
+| Answer, tables | 0.2% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| **Answer, all** | **12.6%** | **8.8%** | **21.4%** | **29.8%** | **9.5%** | **35.5%** | **30.8%** | **15.1%** |
+
+**M5 Max, 128 GB, three models**
+
+| Kind of token | Explain code | Rewrite a function | Write a module | Refactor Swift | JSON | Word problem | Essay | Translation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Thinking, prose | 26.3% | 56.8% | 29.1% | 24.6% | 75.6% | 32.2% | 34.9% | 36.6% |
+| Thinking, list items | 28.1% | 3.7% | 6.5% | 8.2% | 15.1% | 0.0% | 28.5% | 0.0% |
+| Thinking, French | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 41.6% |
+| Thinking, inline code | 16.3% | 11.1% | 3.0% | 15.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, Python | 0.2% | 14.3% | 34.9% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, Swift | 0.0% | 0.0% | 0.0% | 17.7% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, shell | 0.0% | 0.0% | 1.4% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, other code | 0.0% | 0.4% | 0.0% | 0.3% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Thinking, math | 1.5% | 6.0% | 0.5% | 1.1% | 0.7% | 29.7% | 1.6% | 0.0% |
+| **Thinking, all** | **72.4%** | **92.3%** | **75.4%** | **66.9%** | **91.4%** | **61.9%** | **65.0%** | **78.3%** |
+| Answer, prose | 7.6% | 0.1% | 2.7% | 8.9% | 0.0% | 6.3% | 35.0% | 0.0% |
+| Answer, list items | 7.1% | 0.0% | 0.1% | 7.3% | 0.0% | 0.5% | 0.0% | 0.0% |
+| Answer, French | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 21.7% |
+| Answer, inline code | 9.3% | 0.0% | 0.2% | 7.4% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Answer, Python | 0.5% | 7.6% | 21.3% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Answer, Swift | 0.0% | 0.0% | 0.0% | 9.5% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Answer, other code | 0.1% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Answer, JSON | 0.0% | 0.0% | 0.0% | 0.0% | 8.6% | 0.0% | 0.0% | 0.0% |
+| Answer, math | 0.0% | 0.0% | 0.2% | 0.0% | 0.0% | 31.3% | 0.0% | 0.0% |
+| Answer, tables | 2.9% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| **Answer, all** | **27.6%** | **7.7%** | **24.6%** | **33.1%** | **8.6%** | **38.1%** | **35.0%** | **21.7%** |
+
+</details>
 
 This chart compares DeepSeek 4.1 Flash 1017 prefill speed on the same M5 Ultra in Local Code, in MLX-Serve v26.10.3 with the iQ-MLX 3.0bpw checkpoint, and in oMLX 0.7.2 with the oQ2.5e checkpoint. Each reading times only the prefill of an 8,192-token chunk on top of the given amount of context. The Local Code readings come from the same runs as the table above, and the MLX-Serve and oMLX readings, both with CED on, are medians of three runs. The label above each Local Code point is how much faster it is than the faster of MLX-Serve and oMLX at that context length.
 
@@ -187,7 +361,7 @@ Sizes leave out the engram table and the MTP layers. The checkpoints store the e
 
 ### Qwen 3.8 27B
 
-Qwen 3.8 27B is a small model that understands images, and it is strong at coding and long-horizon work. Local Code suggests it for devices with less than 48 GB of memory.
+Qwen 3.8 27B is a small model that understands images, and it is strong at coding and long-horizon work.
 
 #### Prefill Speed
 
@@ -240,6 +414,93 @@ The faster attention doesn't cost accuracy on long inputs. On a 150-question sub
 | Local Code, 4-bit S | 106/150 (70.7%) |
 | Splash, BF16 KV cache | 107/150 (71.3%) |
 | Splash, Int8 KV cache | 107/150 (71.3%) |
+
+### Inkling 2 Mini
+
+Inkling 2 Mini is the model Local Code suggests for devices with less than 64 GB of memory: 2-bit S under 32 GB, including iPhones and iPads, and 4-bit S from 32 GB.
+
+#### Benchmarks
+
+| Benchmark | [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini) (as reported) | Inkling 2 Mini (2-bit S) | Inkling 2 Mini (4-bit S) |
+| --- | --- | --- | --- |
+| GPQA Diamond | 86.6% | 175/198 (88.4%) | 175/198 (88.4%) |
+| LongBench v2, 150-question subset | — | 111/150 (74.0%) | 115/150 (76.7%) |
+
+Both checkpoints ran at thinking effort 0.99, with a budget of 262,144 thinking tokens and the DSpark draft model. Answers that pick no letter count as wrong, on LongBench v2 five for 2-bit S and two for 4-bit S.
+
+The LongBench v2 subset is the one in [Qwen 3.8 27B's accuracy results](#accuracy), where Qwen 3.8 27B (4-bit S) scores 106/150 (70.7%). The model card reports LongBench v2 on all 503 questions: 66.9% for Inkling 2 Mini and 52.3% for Qwen 3.8 27B. So the subset is easier than the full set, and scores on it compare only with each other.
+
+The differences between 2-bit S and 4-bit S are within noise. On GPQA Diamond, 10 questions were answered correctly only by 2-bit S, and 10 only by 4-bit S. On LongBench v2, 5 were answered correctly only by 2-bit S, and 9 only by 4-bit S. These benchmarks can't separate the two checkpoints. KL divergence, below, separates them on Wiki10k, but hardly on conversation traces.
+
+Average reasoning tokens per attempt:
+
+| Benchmark | Inkling 2 Mini (2-bit S) | Inkling 2 Mini (4-bit S) |
+| --- | --- | --- |
+| GPQA Diamond | 23,493 | 21,757 |
+| LongBench v2, 150-question subset | 9,280 | 10,473 |
+
+The LongBench v2 prompts average 105,155 tokens, and the longest is 375,733.
+
+#### Quantization Quality
+
+These charts compare the KLD of Inkling 2 Mini quantizations against the size of their text weights, on the same two datasets as for [DeepSeek 4.1 Flash 1017](#quantization-quality): Wiki10k, and conversation traces (only assistant tokens). Besides Local Code's checkpoints, they show Unsloth's and Atomic Chat's GGUF checkpoints of similar sizes, oMLX's oQ4e MLX checkpoint, and Atomic Chat's smallest one, AD-IQ1_S, which is also made to run on an iPhone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/kld-inkling2-mini-wiki10k-vs-size-dark.svg">
+  <img alt="KL divergence on Wiki10k against size for Inkling 2 Mini quantizations from Local Code, Unsloth, Atomic Chat and oMLX. The data is in the table below the charts." src=".github/images/kld-inkling2-mini-wiki10k-vs-size-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/kld-inkling2-mini-conversation-traces-vs-size-dark.svg">
+  <img alt="KL divergence on conversation traces, only assistant tokens, against size for Inkling 2 Mini quantizations from Local Code, Unsloth, Atomic Chat and oMLX. The data is in the table below the charts." src=".github/images/kld-inkling2-mini-conversation-traces-vs-size-light.svg">
+</picture>
+
+Sizes leave out the vision encoder, which the GGUF checkpoints keep in a separate file, and oQ4e's draft model. KLD is measured against the original checkpoint, its NVFP4, MXFP8 and BF16 weights computed in FP32. Local Code ran its own checkpoints, llama.cpp (b12728, Metal) ran the GGUF checkpoints, and oMLX 0.8.4 ran oQ4e with its default settings, all fed one token at a time. Wiki10k here is the first 10,000 tokens of its text in Inkling 2 Mini's tokenizer. The conversation traces are 35 conversations from agent and tool-calling datasets, in Inkling 2 Mini's chat template, with 20,494 assistant tokens.
+
+2-bit S has no other checkpoint near its size here, and 4-bit S trails the others of about its size:
+
+- **2-bit S has 1.4 times AD-IQ3_S's KLD on Wiki10k, but 0.8 times on conversation traces**, and is 3.4 GB smaller. UD-Q3_K_XL, which is 3.7 GB larger than 2-bit S, has less KLD on both: 2-bit S has 2.1 times its KLD on Wiki10k and 1.7 times on conversation traces.
+- **2-bit S about equals 4-bit S on conversation traces, but has 1.8 times its KLD on Wiki10k**, and is 6.0 GB smaller. 2-bit S has 3.0 times as much KLD on Wiki10k as on conversation traces, and the other checkpoints 1.4 to 2.4 times.
+- **4-bit S has about 20% less KLD than AD-IQ3_S, but more than UD-Q3_K_XL**, which is 2.3 GB smaller. AD-Q4_K and UD-Q4_K_M are 0.6 and 0.7 GB larger than 4-bit S, and have about a half and a fifth of its KLD. oQ4e is 0.3 GB smaller than 4-bit S, and has about a third of its KLD on Wiki10k and a quarter on conversation traces.
+- **AD-IQ1_S is 3.0 GB smaller than 2-bit S, with 8.9 times its KLD on Wiki10k and 13.6 times on conversation traces.** Its top-1 agreement, how often its most likely next token is the original's, is 79.9% and 88.1%, against 92.8% and 97.0% for 2-bit S. On an iPhone, Local Code keeps 2.3 to 6 GB of 2-bit S's experts in memory and streams the rest (see [Models](#models)).
+
+Part of the difference is in how the experts are stored:
+
+- **Some checkpoints keep original weights.** Inkling 2 Mini is released with the experts of layers 0 to 19 in NVFP4, a 4-bit format. UD-Q4_K_M and oQ4e keep all of them in that encoding. UD-Q3_K_XL keeps all of their down projections, and the gate and up projections of 12 of the 20 layers. So those weights match the original exactly. Local Code and Atomic Chat quantize every expert again. In layers 0 to 19, 4-bit S stores the gate and up projections in IQ3_XXS and the down projections in Q4_K. 2-bit S stores its experts in FTQ (fused trellis quantization), at 1.9 to 3.6 bits a weight.
+- **Local Code pads the experts of 4-bit S.** Each expert is padded from 1,152 to 1,280 intermediate rows so that Local Code's Metal kernels can run it. The padding is zeros and doesn't change the outputs, but it takes about 1.4 GB of 4-bit S. 2-bit S isn't padded.
+
+Local Code calibrated 4-bit S with per-layer gains fitted on Wiki10k's tokens 2,048 to 9,999. The table below also gives the KLD on the first 2,048 tokens alone, which that calibration didn't use. The checkpoints rank the same there as on all of Wiki10k.
+
+<details>
+<summary>Data</summary>
+
+| Checkpoint | Size of text weights | KLD, Wiki10k | Top-1 agreement, Wiki10k | KLD, Wiki10k's first 2,048 tokens | KLD, conversation traces (only assistant tokens) | Top-1 agreement, conversation traces |
+| --- | --- | --- | --- | --- | --- | --- |
+| Local Code 2-bit S | 9.89 GB | 0.029404 | 92.84% | 0.034487 | 0.0099212 | 96.98% |
+| Local Code 4-bit S | 15.92 GB | 0.016352 | 94.34% | 0.019385 | 0.010058 | 96.54% |
+| Unsloth UD-Q3_K_XL | 13.62 GB | 0.014054 | 94.85% | 0.015083 | 0.0058489 | 97.57% |
+| Unsloth UD-Q4_K_M | 16.60 GB | 0.0028684 | 97.69% | 0.0029558 | 0.0020138 | 98.61% |
+| Atomic Chat AD-IQ1_S | 6.87 GB | 0.26164 | 79.88% | 0.26705 | 0.13484 | 88.14% |
+| Atomic Chat AD-IQ3_S | 13.33 GB | 0.020360 | 93.76% | 0.023662 | 0.012376 | 96.46% |
+| Atomic Chat AD-Q4_K | 16.51 GB | 0.0078895 | 95.81% | 0.0082920 | 0.0051561 | 97.70% |
+| oMLX oQ4e | 15.58 GB | 0.0049102 | 96.99% | 0.0051444 | 0.0025384 | 98.41% |
+
+KLD and top-1 agreement on conversation traces, by kind of assistant token:
+
+| Checkpoint | Thinking (10,860 tokens) | Answers (6,623 tokens) | Tool calls (2,445 tokens) | Template tokens (566 tokens) |
+| --- | --- | --- | --- | --- |
+| Local Code 2-bit S | 0.0097721 / 96.52% | 0.011660 / 96.74% | 0.0053208 / 99.22% | 0.012306 / 98.94% |
+| Local Code 4-bit S | 0.010527 / 96.00% | 0.010822 / 96.27% | 0.0050197 / 99.18% | 0.013888 / 98.41% |
+| Unsloth UD-Q3_K_XL | 0.0058833 / 97.11% | 0.0062806 / 97.54% | 0.0043128 / 99.47% | 0.0067723 / 98.76% |
+| Unsloth UD-Q4_K_M | 0.0020598 / 98.47% | 0.0021876 / 98.49% | 0.0014036 / 99.43% | 0.0017353 / 99.29% |
+| Atomic Chat AD-IQ1_S | 0.13747 / 86.18% | 0.15659 / 87.26% | 0.062276 / 97.22% | 0.14353 / 96.82% |
+| Atomic Chat AD-IQ3_S | 0.013575 / 95.73% | 0.012544 / 96.56% | 0.0048565 / 99.02% | 0.019903 / 98.41% |
+| Atomic Chat AD-Q4_K | 0.0056981 / 97.30% | 0.0051946 / 97.57% | 0.0022856 / 99.51% | 0.0067036 / 99.12% |
+| oMLX oQ4e | 0.0025945 / 98.12% | 0.0028087 / 98.37% | 0.0015199 / 99.59% | 0.0026982 / 99.47% |
+
+Thinking is the model's reasoning, and answers are the text it writes outside of thinking and tool calls. Tool calls are each call's tool name and JSON arguments. Template tokens are the chat template's special tokens, such as the ones that open and close each message.
+
+</details>
 
 ## Repository Layout
 
